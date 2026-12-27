@@ -1,0 +1,62 @@
+{
+  "name": "vivid-backend",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node dist/db/migrate.js",
+    "smoke": "node scripts/smoke.mjs",
+    "openapi": "node scripts/openapi.mjs",
+    "db:seed": "node dist/db/seed.js",
+    "test": "vitest run"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "drizzle-orm": "^0.45.4",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "google-auth-library": "^11.4.1",
+    "helmet": "^9.0.0",
+    "ical.js": "^2.2.1",
+    "luxon": "^3.7.2",
+    "multer": "^2.5.0",
+    "nodemailer": "^11.4.1",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "rrule": "^2.8.1",
+    "web-push": "^4.0.0",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/luxon": "^3.7.6",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "@types/web-push": "^3.6.4",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
+    "drizzle-kit": "^0.31.11",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "yazl": "^3.3.1"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}
