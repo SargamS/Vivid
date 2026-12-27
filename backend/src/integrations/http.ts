@@ -1,0 +1,27 @@
+const lastCall = new Map<string, number>();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** GET JSON with per-host spacing, timeout, and backoff on 429/5xx. */
+export async function getJson<T>(url: string, opts: { minGapMs?: number; headers?: Record<string, string>; retries?: number } = {}): Promise<T> {
+  const { host } = new URL(url);
+  const retries = opts.retries ?? 2;
+  for (let attempt = 0; ; attempt++) {
+    const slot = Math.max(Date.now(), (lastCall.get(host) ?? 0) + (opts.minGapMs ?? 1000));
+    lastCall.set(host, slot);
+    await sleep(slot - Date.now());
+    try {
+      const res = await fetch(url, {
+        headers: { 'user-agent': 'VIVID/1.0', accept: 'application/json', ...opts.headers },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (res.ok) return (await res.json()) as T;
+      // Never put the URL query (which may carry credentials or handles) in errors.
+      const err = new Error(`${host} responded ${res.status}`);
+      if (res.status !== 429 && res.status < 500) throw Object.assign(err, { permanent: true });
+      throw err;
+    } catch (e: any) {
+      if (e.permanent || attempt >= retries) throw e;
+      await sleep(2 ** attempt * 2000);
+    }
+  }
+}
