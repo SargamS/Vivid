@@ -1018,3 +1018,19 @@ function ThemeCategoryForm({ onSaved }: { onSaved: () => void }) {
     </form>
   )
 }
+
+
+// Backward compatibility: App.tsx still imports AdminForm.
+// Admin actions are now handled directly inside the Admin dashboard.
+export function AdminForm({
+  kind,
+  itemId,
+  close,
+}: {
+  kind: string;
+  itemId?: string;
+  close: () => void;
+}) {
+  return null;
+}
+
