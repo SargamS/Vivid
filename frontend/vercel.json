@@ -4,6 +4,10 @@
     {
       "source": "/api/(.*)",
       "destination": "https://vivid-46cm.onrender.com/api/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }
