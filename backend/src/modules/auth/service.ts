@@ -33,7 +33,12 @@ export async function createSession(userId: string, opts: { kind?: 'web' | 'exte
   return { token, expiresAt };
 }
 
-type Purpose = 'VERIFY_EMAIL' | 'RESET_PASSWORD' | 'EXTENSION_PAIR' | 'CALENDAR_FEED';
+type Purpose =
+  | 'VERIFY_EMAIL'
+  | 'LOGIN_OTP'
+  | 'RESET_PASSWORD'
+  | 'EXTENSION_PAIR'
+  | 'CALENDAR_FEED';
 export async function issueToken(userId: string, purpose: Purpose, minutes: number, token = randomToken()) {
   await db.delete(authTokens).where(and(eq(authTokens.userId, userId), eq(authTokens.purpose, purpose)));
   await db.insert(authTokens).values({ userId, purpose, tokenHash: sha256(token), expiresAt: new Date(Date.now() + minutes * 60_000) });
