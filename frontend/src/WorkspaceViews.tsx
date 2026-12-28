@@ -24,6 +24,7 @@ function mapContest(c:any){
     url:c.url??'',
   }
 }
+
 function mapProblem(p:any,date?:string){
   const problem=p.problem??p
   const progress=p.progress
@@ -40,14 +41,17 @@ function mapProblem(p:any,date?:string){
     bookmarked:!!progress?.bookmarked
   }
 }
+
 function mapNotice(n:any){
   const type=String(n.type??'').toLowerCase()
   const labels:Record<string,string>={contest:'Contest',starting_soon:'Starting soon',potd:'Daily problem',reminder:'Reminder',product_update:'Product update',account:'Account & extension',connected:'Account & extension'}
   return {id:n.id,title:n.title??'Notification',body:n.body??'',type:labels[type]??(type?type.replace(/_/g,' ').replace(/\b\w/g,x=>x.toUpperCase()):'Update'),date:ms(n.createdAt),read:!!n.readAt,target:n.url??undefined}
 }
+
 function mapEvent(e:any):EventItem{
   return {id:e.id,title:e.title,start:ms(e.startsAt),kind:'Event',category:'Custom',repeat:repeatLabel(e.rrule),color:'#ff773d',enabled:true}
 }
+
 function mapReminder(r:any):EventItem{
   return {id:r.id,title:r.title,start:ms(r.nextFireAt??r.startsAt),kind:'Reminder',category:r.contestId?'Contest':r.eventId?'Event':'Custom',repeat:repeatLabel(r.rrule),color:'#ff773d',enabled:true,source:r.contestId??r.eventId??undefined}
 }
@@ -58,6 +62,7 @@ export function ContestView(){
 
   useEffect(()=>{
     let live=true
+
     Promise.all(Array.from({length:10},(_,i)=>api.get<any[]>('/contests',{limit:100,page:i+1})))
       .then(pages=>{
         if(!live)return
@@ -65,7 +70,10 @@ export function ContestView(){
         const unique=[...new Map(rows.map(c=>[c.id,c])).values()]
         set(s=>({...s,contests:unique.map(mapContest)}))
       })
-      .catch(e=>toast(apiError(e)))
+      .catch(e=>{
+        if(live)toast(apiError(e))
+      })
+
     return()=>{live=false}
   },[])
 
@@ -131,7 +139,9 @@ export function ProblemView(){
         progress:{...s.progress,...Object.fromEntries(all.filter(p=>p.progress).map(p=>[p.id,p.progress]))},
         bookmarks:[...new Set([...s.bookmarks,...all.filter(p=>p.bookmarked).map(p=>p.id)])]
       }))
-    }).catch(e=>toast(apiError(e)))
+    }).catch(e=>{
+      if(live)toast(apiError(e))
+    })
 
     return()=>{live=false}
   },[])
@@ -187,44 +197,55 @@ function CalendarBoard(){
   const zone=w.prefs.timezone
   const [view,setView]=useState('Month'),[cursor,setCursor]=useState(()=>utcDate(dayKey(now,zone))),[filter,setFilter]=useState('All categories'),[remote,setRemote]=useState<CalendarEntry[]>([])
 
-useEffect(()=>{
-  let live=true
-  const apiView=view==='Week'?'week':view==='Day'?'day':'month'
+  useEffect(()=>{
+    let live=true
+    const apiView=view==='Week'?'week':view==='Day'?'day':'month'
 
-  const load=()=>api.get<any>('/calendar',{view:apiView,date:keyFrom(cursor)})
-    .then(result=>{
-      if(!live)return
+    const load=async()=>{
+      try{
+        const result=await api.get<any>('/calendar',{
+          view:apiView,
+          date:keyFrom(cursor)
+        })
 
-      const colors:Record<string,string>={
-        contest:'#404dd0',
-        potd:'#d33772',
-        event:'#ff773d',
-        reminder:'#29966b'
+        if(!live)return
+
+        const colors:Record<string,string>={
+          contest:'#404dd0',
+          potd:'#d33772',
+          event:'#ff773d',
+          reminder:'#29966b'
+        }
+
+        setRemote(asArray(result.items).map((e:any)=>({
+          id:e.id,
+          title:e.title,
+          start:ms(e.start),
+          type:e.type==='potd'
+            ?'Daily problem'
+            :e.type==='contest'
+              ?'Contest'
+              :e.type==='reminder'
+                ?'Reminder'
+                :'Event',
+          color:colors[e.type]??'#ff773d',
+          url:e.url??undefined
+        })))
+      }catch(e){
+        if(live)toast(apiError(e))
       }
+    }
 
-      setRemote(asArray(result.items).map((e:any)=>({
-        id:e.id,
-        title:e.title,
-        start:ms(e.start),
-        type:e.type==='potd'?'Daily problem':e.type==='contest'?'Contest':e.type==='reminder'?'Reminder':'Event',
-        color:colors[e.type]??'#ff773d',
-        url:e.url??undefined
-      })))
-    })
-    .catch(e=>{
-      if(live)toast(apiError(e))
-    })
+    load()
 
-  load()
+    const refresh=()=>load()
+    window.addEventListener('vivid-calendar-refresh',refresh)
 
-  const refresh=()=>load()
-  window.addEventListener('vivid-calendar-refresh',refresh)
-
-  return()=>{
-    live=false
-    window.removeEventListener('vivid-calendar-refresh',refresh)
-  }
-},[view,cursor])
+    return()=>{
+      live=false
+      window.removeEventListener('vivid-calendar-refresh',refresh)
+    }
+  },[view,cursor])
 
   const monthFirst=new Date(Date.UTC(cursor.getUTCFullYear(),cursor.getUTCMonth(),1,12))
   const start=view==='Month'?move(monthFirst,-monthFirst.getUTCDay()):view==='Week'?move(cursor,-cursor.getUTCDay()):cursor
@@ -274,11 +295,14 @@ export function CalendarView(){
 export function ReminderView(){
   const {w,set,now,open,toast}=useVivid()
   const [view,setView]=useState('Upcoming')
+
   useEffect(()=>{
     let live=true
     api.get<any[]>('/reminders').then(rows=>{
       if(live)set(s=>({...s,events:[...s.events.filter(e=>e.kind!=='Reminder'),...asArray(rows).map(mapReminder)]}))
-    }).catch(e=>toast(apiError(e)))
+    }).catch(e=>{
+      if(live)toast(apiError(e))
+    })
     return()=>{live=false}
   },[])
 
@@ -310,9 +334,12 @@ export function EventForm({kind,itemId,close}:{kind:string;itemId?:string;close:
     const f=new FormData(e.currentTarget)
     const offset:Record<string,number>={'24 hours before':1440,'1 hour before':60,'15 minutes before':15}
     const start=contest&&reminder&&timing!=='Custom'?contest.start-offset[timing]*60000:fromLocal(String(f.get('start')),zone)
+
     if(!Number.isFinite(start)||reminder&&start<now&&!item){setError('Choose a valid time in the future.');return}
+
     const title=String(f.get('title')??'').trim()
     if(!title){setError('Enter a name.');return}
+
     const repeat=String(f.get('repeat')??'Never')
     const rule=repeatRule(repeat)
 
@@ -333,7 +360,9 @@ export function EventForm({kind,itemId,close}:{kind:string;itemId?:string;close:
       window.dispatchEvent(new Event('vivid-calendar-refresh'))
       toast(reminder?'Reminder saved.':'Event saved.')
       close()
-    }catch(err){setError(apiError(err))}
+    }catch(err){
+      setError(apiError(err))
+    }
   }
 
   return <form className="grid gap-3" onSubmit={save}>
@@ -361,7 +390,9 @@ export function Notifications(){
     let live=true
     api.get<any[]>('/notifications',{limit:100,page:1}).then(rows=>{
       if(live)set(s=>({...s,notices:asArray(rows).map(mapNotice)}))
-    }).catch(e=>toast(apiError(e)))
+    }).catch(e=>{
+      if(live)toast(apiError(e))
+    })
     return()=>{live=false}
   },[])
 
@@ -419,7 +450,11 @@ export function ProblemDetails({itemId}:{itemId:string}){
   const [status,setStatus]=useState(saved?.status??'Unsolved')
   const [bookmarked,setBookmarked]=useState(w.bookmarks.includes(itemId))
 
-  useEffect(()=>{setNote(saved?.note??'');setStatus(saved?.status??'Unsolved');setBookmarked(w.bookmarks.includes(itemId))},[itemId])
+  useEffect(()=>{
+    setNote(saved?.note??'')
+    setStatus(saved?.status??'Unsolved')
+    setBookmarked(w.bookmarks.includes(itemId))
+  },[itemId])
 
   if(!p)return <Empty title="Problem not found"/>
 
@@ -429,7 +464,9 @@ export function ProblemDetails({itemId}:{itemId:string}){
       await api.put(`/problems/${p.id}/progress`,{status:status==='Unsolved'?null:status.toUpperCase(),bookmarked,notes:note||null})
       set(s=>({...s,progress:{...s.progress,[p.id]:{status,note,changed:Date.now()}},bookmarks:bookmarked?[...new Set([...s.bookmarks,p.id])]:s.bookmarks.filter(x=>x!==p.id)}))
       toast('Problem progress saved.')
-    }catch(err){toast(apiError(err))}
+    }catch(err){
+      toast(apiError(err))
+    }
   }
 
   const toggleBookmark=async()=>{
@@ -438,7 +475,9 @@ export function ProblemDetails({itemId}:{itemId:string}){
       await api.put(`/problems/${p.id}/progress`,{status:status==='Unsolved'?null:status.toUpperCase(),bookmarked:next,notes:note||null})
       setBookmarked(next)
       set(s=>({...s,bookmarks:next?[...new Set([...s.bookmarks,p.id])]:s.bookmarks.filter(x=>x!==p.id)}))
-    }catch(err){toast(apiError(err))}
+    }catch(err){
+      toast(apiError(err))
+    }
   }
 
   return <div className="grid gap-4">
