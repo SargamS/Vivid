@@ -1,8 +1,10 @@
+
 import {useState,type FormEvent} from 'react'
 import {Activity,getMetrics,OrbitArt} from './Dashboard'
 import {browserZone,id,noticeTypes,platforms,toggle,type Person,type Preferences} from './vivid-service'
 import {Avatar,Btn,Empty,Field,Head,Icon,Pill,Section,Select,Tabs,ThemeArt,control,cx,download,go,panel,prettyDate,useVivid} from './vivid-ui'
 import {applyTheme} from './ThemeViews'
+import {api,setAuthToken} from './api'
 
 const settings=['Account','Appearance','Notifications','Regional','Extension','Privacy']
 const zones=[...new Set([browserZone,'UTC','America/Los_Angeles','America/Denver','America/Chicago','America/New_York','America/Toronto','America/Sao_Paulo','Europe/London','Europe/Paris','Europe/Berlin','Africa/Lagos','Asia/Dubai','Asia/Kolkata','Asia/Singapore','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'])]
@@ -12,77 +14,508 @@ const info:Record<string,{title:string;body:string}>={
   privacy:{title:'Privacy',body:'The preview stores workspace changes in this browser. It does not transmit account data, deliver external notifications, or contact coding platforms on your behalf.'},
   terms:{title:'Terms',body:'VIVID’s development preview uses illustrative schedules and accounts. Refer to the official coding platforms for registration, rules and current schedules.'},
 }
-export function Info({page}:{page:string}){const data=info[page]??info.docs;return <div className="mx-auto max-w-3xl p-6 sm:py-18"><Head tag="VIVID / Information" title={data.title} desc={data.body}/><Btn href="#landing" icon="left">Back to VIVID</Btn></div>}
+
+export function Info({page}:{page:string}){
+  const data=info[page]??info.docs
+  return <div className="mx-auto max-w-3xl p-6 sm:py-18">
+    <Head tag="VIVID / Information" title={data.title} desc={data.body}/>
+    <Btn href="#landing" icon="left">Back to VIVID</Btn>
+  </div>
+}
+
 export function Landing(){
   const {w}=useVivid()
-  return <div className="mx-auto max-w-7xl px-5 sm:px-8"><header className="flex flex-wrap items-center justify-between gap-2 py-4"><a href="#landing" className="font-display text-3xl font-extrabold tracking-[-.09em]">VIVID<span className="text-brand">.</span></a><div className="flex gap-2"><Btn href="#login">Log in</Btn><Btn style="primary" href={w.session?'#home':'#signup'} after="arrow">{w.session?'Open workspace':'Get started'}</Btn></div></header><section className="relative isolate overflow-hidden rounded-[24px] bg-brand p-7 text-[#211815] sm:p-14"><div className="absolute inset-y-0 right-0 -z-10 hidden w-[52%] md:block"><OrbitArt/></div><p className="mb-4 text-sm font-extrabold tracking-[.18em] uppercase">The competitive coding workspace</p><h1 className="max-w-[760px] font-display text-[clamp(3rem,7.5vw,7.5rem)] leading-[.96] font-extrabold tracking-[-.09em]">Your coding world, <em className="font-editorial font-medium">reimagined.</em></h1><p className="mt-5 max-w-md text-base">Contests, daily practice and design-led coding themes. One place for everything you’re working toward.</p><div className="mt-6 flex flex-wrap gap-3"><Btn href="#signup" style="ink" after="arrow">Create an account</Btn><Btn href={w.session?'#home':'#login'} after="arrow">Explore the dashboard</Btn></div></section>
-  <section className="my-7 flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-line py-4" aria-label="Supported platforms"><span className="text-sm font-extrabold uppercase tracking-wider text-muted">Platforms</span>{platforms.map(p=><strong key={p} className="text-sm">{p}</strong>)}</section>
-  <section className="mb-7 grid gap-4 md:grid-cols-[1fr_1.3fr]"><div className={cx(panel,'grid content-center gap-3 p-6')}><Pill tone="orange">WORKSPACE PREVIEW</Pill><h2 className="font-display text-3xl font-extrabold tracking-tight">A clearer picture of progress.</h2><p className="text-muted">Build a streak, see your activity over time, and find what to tackle next.</p><Btn className="justify-self-start" href={w.session?'#home':'#login'} after="arrow">Open dashboard</Btn></div><Activity/></section>
-  <section className="grid gap-4 md:grid-cols-3">{[['trophy','Unified contests','Search upcoming rounds across the platforms you use.','contests'],['puzzle','Daily problems','Track practice, save notes, and revisit your solves.','problems'],['calendar','Calendar & reminders','Organise training and plan for your next contest.','calendar']].map(([icon,title,desc,view])=><article key={title} className={cx(panel,'grid gap-3 p-5')}><Icon name={icon}/><h2 className="font-display text-xl font-extrabold">{title}</h2><p className="text-muted">{desc}</p><Btn href={w.session?`#${view}`:'#login'} className="justify-self-start" after="arrow">Explore</Btn></article>)}</section>
-  <section className="my-8"><Section title="A workspace with personality"><Btn href={w.session?'#themes':'#login'} after="arrow">Browse themes</Btn></Section><div className="mt-4 grid gap-3 sm:grid-cols-3">{w.themes.filter(t=>t.featured).slice(0,3).map(t=><article key={t.id} className={cx(panel,'overflow-hidden')}><ThemeArt theme={t}/><h3 className="p-3 font-bold">{t.name}</h3></article>)}</div></section>
-  <section className="my-8 flex flex-wrap justify-between gap-4 rounded-[18px] bg-[#3446ce] p-6 text-white"><div><p className="font-bold">VIVID FOR CHROME</p><h2 className="font-display text-3xl font-extrabold">Bring your look with you.</h2></div><Btn href="#extension" after="arrow">Installation guide</Btn></section>
-  <section className={cx(panel,'grid gap-4 p-6')}><h2 className="font-display text-3xl font-extrabold">How VIVID works</h2><ol className="grid list-inside list-decimal gap-3 sm:grid-cols-3"><li>Choose your coding platforms.</li><li>Plan practice around your contests.</li><li>Make your workspace your own.</li></ol><Btn className="justify-self-start" href="#signup" style="primary" after="arrow">Create an account</Btn></section><footer className="flex flex-wrap items-center justify-between gap-4 py-7"><strong>VIVID.</strong><div className="flex flex-wrap gap-2">{Object.entries(info).map(([key,v])=><Btn key={key} href={`#info/${key}`} style="ghost">{v.title}</Btn>)}</div></footer></div>
+  return <div className="mx-auto max-w-7xl px-5 sm:px-8">
+    <header className="flex flex-wrap items-center justify-between gap-2 py-4">
+      <a href="#landing" className="font-display text-3xl font-extrabold tracking-[-.09em]">VIVID<span className="text-brand">.</span></a>
+      <div className="flex gap-2">
+        <Btn href="#login">Log in</Btn>
+        <Btn style="primary" href={w.session?'#home':'#signup'} after="arrow">{w.session?'Open workspace':'Get started'}</Btn>
+      </div>
+    </header>
+    <section className="relative isolate overflow-hidden rounded-[24px] bg-brand p-7 text-[#211815] sm:p-14">
+      <div className="absolute inset-y-0 right-0 -z-10 hidden w-[52%] md:block"><OrbitArt/></div>
+      <p className="mb-4 text-sm font-extrabold tracking-[.18em] uppercase">The competitive coding workspace</p>
+      <h1 className="max-w-[760px] font-display text-[clamp(3rem,7.5vw,7.5rem)] leading-[.96] font-extrabold tracking-[-.09em]">Your coding world, <em className="font-editorial font-medium">reimagined.</em></h1>
+      <p className="mt-5 max-w-md text-base">Contests, daily practice and design-led coding themes. One place for everything you’re working toward.</p>
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Btn href="#signup" style="ink" after="arrow">Create an account</Btn>
+        <Btn href={w.session?'#home':'#login'} after="arrow">Explore the dashboard</Btn>
+      </div>
+    </section>
+    <section className="my-7 flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-line py-4" aria-label="Supported platforms">
+      <span className="text-sm font-extrabold uppercase tracking-wider text-muted">Platforms</span>
+      {platforms.map(p=><strong key={p} className="text-sm">{p}</strong>)}
+    </section>
+    <section className="mb-7 grid gap-4 md:grid-cols-[1fr_1.3fr]">
+      <div className={cx(panel,'grid content-center gap-3 p-6')}>
+        <Pill tone="orange">WORKSPACE PREVIEW</Pill>
+        <h2 className="font-display text-3xl font-extrabold tracking-tight">A clearer picture of progress.</h2>
+        <p className="text-muted">Build a streak, see your activity over time, and find what to tackle next.</p>
+        <Btn className="justify-self-start" href={w.session?'#home':'#login'} after="arrow">Open dashboard</Btn>
+      </div>
+      <Activity/>
+    </section>
+    <section className="grid gap-4 md:grid-cols-3">
+      {[
+        ['trophy','Unified contests','Search upcoming rounds across the platforms you use.','contests'],
+        ['puzzle','Daily problems','Track practice, save notes, and revisit your solves.','problems'],
+        ['calendar','Calendar & reminders','Organise training and plan for your next contest.','calendar']
+      ].map(([icon,title,desc,view])=><article key={title} className={cx(panel,'grid gap-3 p-5')}>
+        <Icon name={icon}/>
+        <h2 className="font-display text-xl font-extrabold">{title}</h2>
+        <p className="text-muted">{desc}</p>
+        <Btn href={w.session?`#${view}`:'#login'} className="justify-self-start" after="arrow">Explore</Btn>
+      </article>)}
+    </section>
+    <section className="my-8">
+      <Section title="A workspace with personality">
+        <Btn href={w.session?'#themes':'#login'} after="arrow">Browse themes</Btn>
+      </Section>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {w.themes.filter(t=>t.featured).slice(0,3).map(t=><article key={t.id} className={cx(panel,'overflow-hidden')}>
+          <ThemeArt theme={t}/>
+          <h3 className="p-3 font-bold">{t.name}</h3>
+        </article>)}
+      </div>
+    </section>
+    <section className="my-8 flex flex-wrap justify-between gap-4 rounded-[18px] bg-[#3446ce] p-6 text-white">
+      <div><p className="font-bold">VIVID FOR CHROME</p><h2 className="font-display text-3xl font-extrabold">Bring your look with you.</h2></div>
+      <Btn href="#extension" after="arrow">Installation guide</Btn>
+    </section>
+    <section className={cx(panel,'grid gap-4 p-6')}>
+      <h2 className="font-display text-3xl font-extrabold">How VIVID works</h2>
+      <ol className="grid list-inside list-decimal gap-3 sm:grid-cols-3">
+        <li>Choose your coding platforms.</li>
+        <li>Plan practice around your contests.</li>
+        <li>Make your workspace your own.</li>
+      </ol>
+      <Btn className="justify-self-start" href="#signup" style="primary" after="arrow">Create an account</Btn>
+    </section>
+    <footer className="flex flex-wrap items-center justify-between gap-4 py-7">
+      <strong>VIVID.</strong>
+      <div className="flex flex-wrap gap-2">
+        {Object.entries(info).map(([key,v])=><Btn key={key} href={`#info/${key}`} style="ghost">{v.title}</Btn>)}
+      </div>
+    </footer>
+  </div>
 }
-const authTitles:Record<string,string>={login:'Welcome back.',signup:'Make it VIVID.',forgot:'Reset your password.',reset:'Set a new password.',verify:'Verify your email.'}
+
+const authTitles:Record<string,string>={
+  login:'Welcome back.',
+  signup:'Make it VIVID.',
+  forgot:'Reset your password.',
+  reset:'Set a new password.',
+  verify:'Verify your email.'
+}
+
 export function Auth({page}:{page:string}){
-  const {w,set,toast}=useVivid();const [error,setError]=useState('')
-  const submit=(e:FormEvent<HTMLFormElement>)=>{
-    e.preventDefault();const f=new FormData(e.currentTarget),email=String(f.get('email')??'').toLowerCase().trim()
-    if(page==='signup'){
-      if(w.people.some(p=>p.email.toLowerCase()===email)){setError('This email already has a preview profile.');return}
-      const name=String(f.get('name')).trim();if(!name){setError('Enter a name for the new profile.');return}
-      if(f.get('password')!==f.get('confirm')){setError('The passwords do not match.');return}
-      const person:Person={id:id(),name,email,bio:'',avatar:'',role:'Member',joined:Date.now(),suspended:false}
-      set(s=>({...s,session:person.id,people:[...s.people,person]}));go('onboarding');return
+  const {w,set,toast}=useVivid()
+  const [error,setError]=useState('')
+  const [loading,setLoading]=useState(false)
+
+  const submit=async(e:FormEvent<HTMLFormElement>)=>{
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+
+    const f=new FormData(e.currentTarget)
+    const email=String(f.get('email')??'').toLowerCase().trim()
+    const password=String(f.get('password')??'')
+    const token=String(f.get('token')??'').trim()
+
+    try{
+      if(page==='signup'){
+        const name=String(f.get('name')??'').trim()
+
+        if(password!==f.get('confirm')){
+          throw Error('The passwords do not match.')
+        }
+
+        await api.post('/auth/register',{
+          email,
+          password,
+          displayName:name,
+          timezone:browserZone
+        })
+
+        toast('Verification email requested. Check your inbox.')
+        go('verify')
+      }
+
+      else if(page==='login'){
+        const result=await api.post<{
+          token:string
+          user:{id:string;email:string;role:string}
+        }>('/auth/login',{email,password})
+
+        setAuthToken(result.token)
+
+        const me=await api.get<{
+          id:string
+          email:string
+          role:string
+          createdAt:string
+          profile?:{
+            displayName?:string
+            bio?:string
+            avatarUrl?:string
+          }
+        }>('/users/me')
+
+        const person:Person={
+          id:me.id,
+          name:me.profile?.displayName||me.email.split('@')[0],
+          email:me.email,
+          bio:me.profile?.bio||'',
+          avatar:me.profile?.avatarUrl||'',
+          role:['ADMIN','SUPER_ADMIN'].includes(me.role)?'Admin':'Member',
+          joined:Date.parse(me.createdAt)||Date.now(),
+          suspended:false
+        }
+
+        set(s=>({
+          ...s,
+          session:person.id,
+          people:[...s.people.filter(p=>p.id!==person.id),person]
+        }))
+
+        toast('Welcome back!')
+        go(person.role==='Admin'?'admin':'home')
+      }
+
+      else if(page==='forgot'){
+        await api.post('/auth/forgot-password',{email})
+        toast('If an account exists, a password reset email has been sent.')
+      }
+
+      else if(page==='verify'){
+        if(!token)throw Error('Enter the verification token from your email.')
+        await api.post('/auth/verify-email',{token})
+        toast('Email verified. You can now log in.')
+        go('login')
+      }
+
+      else if(page==='reset'){
+        if(password!==f.get('confirm')){
+          throw Error('The passwords do not match.')
+        }
+
+        if(!token)throw Error('Enter the password reset token from your email.')
+
+        await api.post('/auth/reset-password',{token,password})
+        toast('Password reset successfully. Please log in.')
+        go('login')
+      }
+    }catch(err){
+      setError(err instanceof Error?err.message:'Something went wrong. Please try again.')
+    }finally{
+      setLoading(false)
     }
-    if(page==='login'){
-      const user=w.people.find(p=>p.email.toLowerCase()===email)
-      if(!user||user.suspended){setError('No active preview profile matches this email. Choose a demo account or create a profile.');return}
-      set(s=>({...s,session:user.id}));toast('Preview profile opened.');go(user.role==='Admin'?'admin':'home');return
-    }
-    setError('This action needs the live VIVID authentication service. No email was sent and no password was changed.')
   }
-  const demo=(who:string)=>{const person=w.people.find(p=>p.id===who);if(!person||person.suspended){setError('This demo account is suspended.');return}set(s=>({...s,session:who}));go(who==='admin'?'admin':'home')}
-  return <div className="grid min-h-dvh md:grid-cols-2"><div className="relative hidden overflow-hidden bg-brand p-10 text-[#211815] md:grid md:content-start"><a href="#landing" className="font-display text-4xl font-extrabold tracking-[-.08em]">VIVID.</a><h2 className="mt-14 font-display text-5xl font-extrabold tracking-[-.07em]">Your coding world, <em className="font-editorial font-medium">reimagined.</em></h2><div className="absolute bottom-[5%] left-[2%] h-[53%] w-[96%]"><OrbitArt/></div></div><main className="mx-auto grid w-full max-w-lg content-center p-6 sm:p-10"><Btn style="ghost" href="#landing" icon="left" className="mb-6 justify-self-start">VIVID home</Btn><Head tag="Development preview" title={authTitles[page]??authTitles.login} desc="Preview profiles are local to this browser. No live authentication or email is connected."/><form className="grid gap-3" onSubmit={submit}>{page==='signup'&&<Field name="Full name"><input name="name" autoComplete="name" required className={control} maxLength={70}/></Field>}{['login','signup','forgot','verify'].includes(page)&&<Field name="Email address"><input type="email" name="email" required autoComplete="email" className={control}/></Field>}{['signup','reset'].includes(page)&&<><Field name="Password (preview only)"><input type="password" name="password" minLength={8} autoComplete="new-password" required className={control}/></Field><Field name="Confirm password"><input type="password" name="confirm" minLength={8} autoComplete="new-password" required className={control}/></Field></>}{error&&<p role="alert" className="text-sm font-bold">{error}</p>}<Btn submit style="primary">{page==='signup'?'Create preview profile':page==='login'?'Open preview profile':page==='forgot'?'Check reset availability':page==='verify'?'Check verification availability':'Check password reset availability'}</Btn></form>
-  <div className="mt-4 flex flex-wrap gap-2">{page==='login'?<><Btn onClick={()=>demo('demo')}>Demo member</Btn><Btn onClick={()=>demo('admin')}>Demo admin</Btn><Btn href="#signup">Sign up</Btn><Btn href="#forgot">Forgot password</Btn></>:<Btn href="#login">Back to login</Btn>}{page==='forgot'&&<Btn href="#reset">Reset screen</Btn>}{page==='signup'&&<Btn href="#verify">Email verification</Btn>}</div></main></div>
+
+  return <div className="grid min-h-dvh md:grid-cols-2">
+    <div className="relative hidden overflow-hidden bg-brand p-10 text-[#211815] md:grid md:content-start">
+      <a href="#landing" className="font-display text-4xl font-extrabold tracking-[-.08em]">VIVID.</a>
+      <h2 className="mt-14 font-display text-5xl font-extrabold tracking-[-.07em]">
+        Your coding world, <em className="font-editorial font-medium">reimagined.</em>
+      </h2>
+      <div className="absolute bottom-[5%] left-[2%] h-[53%] w-[96%]"><OrbitArt/></div>
+    </div>
+
+    <main className="mx-auto grid w-full max-w-lg content-center p-6 sm:p-10">
+      <Btn style="ghost" href="#landing" icon="left" className="mb-6 justify-self-start">VIVID home</Btn>
+
+      <Head
+        tag="VIVID / Account"
+        title={authTitles[page]??authTitles.login}
+        desc={
+          page==='signup'?'Create your account and verify your email.':
+          page==='login'?'Sign in to your VIVID workspace.':
+          page==='verify'?'Enter the verification token sent to your email.':
+          page==='forgot'?'Request a password reset email.':
+          'Enter your reset token and choose a new password.'
+        }
+      />
+
+      <form className="grid gap-3" onSubmit={submit}>
+        {page==='signup'&&<Field name="Full name">
+          <input name="name" autoComplete="name" required className={control} maxLength={70}/>
+        </Field>}
+
+        {['login','signup','forgot'].includes(page)&&<Field name="Email address">
+          <input type="email" name="email" required autoComplete="email" className={control}/>
+        </Field>}
+
+        {['verify','reset'].includes(page)&&<Field name={page==='verify'?'Email verification token':'Password reset token'}>
+          <input name="token" required className={control} autoComplete="one-time-code"/>
+        </Field>}
+
+        {['signup','login','reset'].includes(page)&&<Field name="Password">
+          <input
+            type="password"
+            name="password"
+            minLength={10}
+            autoComplete={page==='login'?'current-password':'new-password'}
+            required
+            className={control}
+          />
+        </Field>}
+
+        {['signup','reset'].includes(page)&&<Field name="Confirm password">
+          <input type="password" name="confirm" minLength={10} autoComplete="new-password" required className={control}/>
+        </Field>}
+
+        {error&&<p role="alert" className="text-sm font-bold">{error}</p>}
+
+        <Btn submit style="primary" disabled={loading}>
+          {loading?'Please wait…':
+            page==='signup'?'Create account':
+            page==='login'?'Log in':
+            page==='forgot'?'Send reset email':
+            page==='verify'?'Verify email':
+            'Reset password'}
+        </Btn>
+      </form>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {page==='login'?<>
+          <Btn href="#signup">Create account</Btn>
+          <Btn href="#forgot">Forgot password?</Btn>
+        </>:<>
+          <Btn href="#login">Back to login</Btn>
+          {page==='forgot'&&<Btn href="#signup">Create account</Btn>}
+        </>}
+      </div>
+    </main>
+  </div>
 }
 
 function PlatformFields({value,onChange}:{value:Preferences;onChange:(change:Partial<Preferences>)=>void}){
-  return <div className="grid gap-3 sm:grid-cols-2">{platforms.map(p=><div key={p} className="grid gap-1"><label className="flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" checked={value.platforms.includes(p)} onChange={()=>onChange({platforms:toggle(value.platforms,p)})}/>{p}</label><input aria-label={`${p} handle`} className={control} placeholder={`${p} handle`} value={value.handles[p]??''} onChange={e=>onChange({handles:{...value.handles,[p]:e.target.value}})}/></div>)}</div>
+  return <div className="grid gap-3 sm:grid-cols-2">
+    {platforms.map(p=><div key={p} className="grid gap-1">
+      <label className="flex min-h-11 items-center gap-2 text-sm font-bold">
+        <input type="checkbox" checked={value.platforms.includes(p)} onChange={()=>onChange({platforms:toggle(value.platforms,p)})}/>
+        {p}
+      </label>
+      <input aria-label={`${p} handle`} className={control} placeholder={`${p} handle`} value={value.handles[p]??''} onChange={e=>onChange({handles:{...value.handles,[p]:e.target.value}}}/>
+    </div>)}
+  </div>
 }
+
 export function Onboarding(){
-  const {w,prefs,toast}=useVivid();const [step,setStep]=useState(0);const [draft,setDraft]=useState(w.prefs);const change=(v:Partial<Preferences>)=>setDraft(p=>({...p,...v}))
+  const {w,prefs,toast}=useVivid()
+  const [step,setStep]=useState(0)
+  const [draft,setDraft]=useState(w.prefs)
+  const change=(v:Partial<Preferences>)=>setDraft(p=>({...p,...v}))
   const labels=['Platforms','Region','Notifications & theme']
-  return <><Head tag={`Getting started / ${step+1} of 3`} title={labels[step]} desc="Set up the platforms and preferences you want VIVID to use."/><div className={cx(panel,'grid gap-4 p-5')}>{step===0?<PlatformFields value={draft} onChange={change}/>:step===1?<Field name="Timezone"><Select name="Timezone" value={draft.timezone} onChange={timezone=>change({timezone})} options={zones}/></Field>:<><NotificationFields value={draft} onChange={change}/><Field name="Default theme"><Select name="Default theme" value={draft.theme} onChange={theme=>change({theme,mode:w.themes.find(t=>t.id===theme)?.light===false?'dark':'light'})} options={[{value:'',label:'VIVID original'},...w.themes.filter(t=>t.published).map(t=>({value:t.id,label:t.name}))]}/></Field></>}<div className="flex gap-2">{step>0&&<Btn onClick={()=>setStep(step-1)}>Back</Btn>}<Btn style="primary" after="arrow" onClick={()=>{if(step<2)setStep(step+1);else{prefs(draft);toast('Workspace preferences saved.');go('home')}}}>{step<2?'Continue':'Finish setup'}</Btn></div></div></>
+
+  return <>
+    <Head tag={`Getting started / ${step+1} of 3`} title={labels[step]} desc="Set up the platforms and preferences you want VIVID to use."/>
+    <div className={cx(panel,'grid gap-4 p-5')}>
+      {step===0?<PlatformFields value={draft} onChange={change}/>:step===1?
+        <Field name="Timezone"><Select name="Timezone" value={draft.timezone} onChange={timezone=>change({timezone})} options={zones}/></Field>:
+        <>
+          <NotificationFields value={draft} onChange={change}/>
+          <Field name="Default theme">
+            <Select name="Default theme" value={draft.theme} onChange={theme=>change({theme,mode:w.themes.find(t=>t.id===theme)?.light===false?'dark':'light'})} options={[{value:'',label:'VIVID original'},...w.themes.filter(t=>t.published).map(t=>({value:t.id,label:t.name}))]}/>
+          </Field>
+        </>
+      }
+      <div className="flex gap-2">
+        {step>0&&<Btn onClick={()=>setStep(step-1)}>Back</Btn>}
+        <Btn style="primary" after="arrow" onClick={()=>{if(step<2)setStep(step+1);else{prefs(draft);toast('Workspace preferences saved.');go('home')}}}>
+          {step<2?'Continue':'Finish setup'}
+        </Btn>
+      </div>
+    </div>
+  </>
 }
+
 function NotificationFields({value,onChange}:{value:Preferences;onChange:(p:Partial<Preferences>)=>void}){
-  return <><div><h3 className="mb-1 font-bold">Notification categories</h3><div className="flex flex-wrap gap-2">{noticeTypes.map(k=><Btn key={k} pressed={value.noticeTypes.includes(k)} style={value.noticeTypes.includes(k)?'ink':'secondary'} onClick={()=>onChange({noticeTypes:toggle(value.noticeTypes,k)})}>{k}</Btn>)}</div></div><div><h3 className="mb-1 font-bold">Delivery</h3><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={value.channels.includes('In-app')} onChange={()=>onChange({channels:toggle(value.channels,'In-app')})}/> In-app notifications</label><p className="text-sm text-muted">Push, extension and email delivery require connected services.</p></div><div className="grid gap-3 sm:grid-cols-2"><Field name="Quiet hours start"><input type="time" className={control} value={value.quietFrom} onChange={e=>onChange({quietFrom:e.target.value})}/></Field><Field name="Quiet hours end"><input type="time" className={control} value={value.quietTo} onChange={e=>onChange({quietTo:e.target.value})}/></Field></div><Field name="Default contest reminder"><Select name="Default contest reminder" value={value.reminder} onChange={reminder=>onChange({reminder})} options={['24 hours before','1 hour before','15 minutes before','Custom']}/></Field></>
+  return <>
+    <div>
+      <h3 className="mb-1 font-bold">Notification categories</h3>
+      <div className="flex flex-wrap gap-2">
+        {noticeTypes.map(k=><Btn key={k} pressed={value.noticeTypes.includes(k)} style={value.noticeTypes.includes(k)?'ink':'secondary'} onClick={()=>onChange({noticeTypes:toggle(value.noticeTypes,k)})}>{k}</Btn>)}
+      </div>
+    </div>
+    <div>
+      <h3 className="mb-1 font-bold">Delivery</h3>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" checked={value.channels.includes('In-app')} onChange={()=>onChange({channels:toggle(value.channels,'In-app')})}/>
+        In-app notifications
+      </label>
+      <p className="text-sm text-muted">Push, extension and email delivery require connected services.</p>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field name="Quiet hours start"><input type="time" className={control} value={value.quietFrom} onChange={e=>onChange({quietFrom:e.target.value})}/></Field>
+      <Field name="Quiet hours end"><input type="time" className={control} value={value.quietTo} onChange={e=>onChange({quietTo:e.target.value})}/></Field>
+    </div>
+    <Field name="Default contest reminder">
+      <Select name="Default contest reminder" value={value.reminder} onChange={reminder=>onChange({reminder})} options={['24 hours before','1 hour before','15 minutes before','Custom']}/>
+    </Field>
+  </>
 }
+
 export function Profile(){
   const {w,now,open}=useVivid()
   const u=w.people.find(p=>p.id===w.session)!
-  const {entries,streak,weekly}=getMetrics(w,now);const [history,setHistory]=useState('Solved problems')
+  const {entries,streak,weekly}=getMetrics(w,now)
+  const [history,setHistory]=useState('Solved problems')
   const completed=[...entries].sort(([,a],[,b])=>b.changed-a.changed)
-  return <><Head tag="Account / Workspace" title="Profile" desc="Your coding identity, practice history and favourite themes." action={<Btn href="#settings/Account" icon="edit">Edit profile</Btn>}/><section className={cx(panel,'mb-4 flex flex-wrap items-center gap-5 p-5')}><Avatar size="size-20 text-xl" name={u.name} image={u.avatar}/><div><h2 className="font-display text-2xl font-extrabold">{u.name}</h2><p className="text-sm text-muted">{u.email} · Joined {prettyDate(u.joined,w.prefs,'day')}</p><p className="mt-2">{u.bio||'You haven’t written a bio yet.'}</p><div className="mt-2 flex flex-wrap gap-2">{Object.entries(w.prefs.handles).filter(([,v])=>v).map(([p,v])=><Pill key={p}>{p}: {v}</Pill>)}</div></div></section>
-  <div className="mb-4 grid gap-3 sm:grid-cols-3">{[[entries.length,'Solved problems'],[streak,'Day streak'],[weekly,'Solved this week']].map(([n,l])=><article key={l} className={cx(panel,'p-4')}><strong className="font-display text-3xl">{n}</strong><p className="text-sm text-muted">{l}</p></article>)}</div><Activity detailed/>
-  <div className="mt-4"><Tabs items={['Solved problems','Streak history','Favourite themes']} value={history} onChange={setHistory}/></div><div className={cx(panel,'mt-3 max-h-95 divide-y divide-line overflow-auto px-4')}>{history==='Solved problems'?completed.map(([key,entry])=>{const p=w.problems.find(p=>p.id===key);return p&&<button key={key} onClick={()=>open('problem',key)} className="flex min-h-11 w-full flex-wrap justify-between gap-2 py-2 text-left text-sm font-bold"><span>{p.title}</span><span className="font-normal text-muted">{prettyDate(entry.changed,w.prefs,'day')}</span></button>}):history==='Streak history'?[...new Set(completed.map(([,e])=>prettyDate(e.changed,w.prefs,'day')))].map(d=><p key={d} className="py-3 text-sm">{d} · Practice completed</p>):w.themes.filter(t=>w.favorites.includes(t.id)).map(t=><button key={t.id} className="block min-h-11 w-full text-left text-sm font-bold" onClick={()=>open('theme',t.id)}>{t.name}</button>)}{!(history==='Favourite themes'?w.favorites.length:completed.length)&&<Empty title="No history yet"/>}</div></>
+
+  return <>
+    <Head tag="Account / Workspace" title="Profile" desc="Your coding identity, practice history and favourite themes." action={<Btn href="#settings/Account" icon="edit">Edit profile</Btn>}/>
+    <section className={cx(panel,'mb-4 flex flex-wrap items-center gap-5 p-5')}>
+      <Avatar size="size-20 text-xl" name={u.name} image={u.avatar}/>
+      <div>
+        <h2 className="font-display text-2xl font-extrabold">{u.name}</h2>
+        <p className="text-sm text-muted">{u.email} · Joined {prettyDate(u.joined,w.prefs,'day')}</p>
+        <p className="mt-2">{u.bio||'You haven’t written a bio yet.'}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {Object.entries(w.prefs.handles).filter(([,v])=>v).map(([p,v])=><Pill key={p}>{p}: {v}</Pill>)}
+        </div>
+      </div>
+    </section>
+    <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      {[[entries.length,'Solved problems'],[streak,'Day streak'],[weekly,'Solved this week']].map(([n,l])=><article key={l} className={cx(panel,'p-4')}>
+        <strong className="font-display text-3xl">{n}</strong>
+        <p className="text-sm text-muted">{l}</p>
+      </article>)}
+    </div>
+    <Activity detailed/>
+    <div className="mt-4"><Tabs items={['Solved problems','Streak history','Favourite themes']} value={history} onChange={setHistory}/></div>
+    <div className={cx(panel,'mt-3 max-h-95 divide-y divide-line overflow-auto px-4')}>
+      {history==='Solved problems'?completed.map(([key,entry])=>{
+        const p=w.problems.find(p=>p.id===key)
+        return p&&<button key={key} onClick={()=>open('problem',key)} className="flex min-h-11 w-full flex-wrap justify-between gap-2 py-2 text-left text-sm font-bold">
+          <span>{p.title}</span><span className="font-normal text-muted">{prettyDate(entry.changed,w.prefs,'day')}</span>
+        </button>
+      }):history==='Streak history'?[...new Set(completed.map(([,e])=>prettyDate(e.changed,w.prefs,'day')))].map(d=><p key={d} className="py-3 text-sm">{d} · Practice completed</p>):w.themes.filter(t=>w.favorites.includes(t.id)).map(t=><button key={t.id} className="block min-h-11 w-full text-left text-sm font-bold" onClick={()=>open('theme',t.id)}>{t.name}</button>)}
+      {!(history==='Favourite themes'?w.favorites.length:completed.length)&&<Empty title="No history yet"/>}
+    </div>
+  </>
 }
+
 export function Settings({initial}:{initial?:string}){
-  const {w,set,prefs,toast}=useVivid();const tab=settings.includes(initial??'')?initial!:'Account'
+  const {w,set,prefs,toast}=useVivid()
+  const tab=settings.includes(initial??'')?initial!:'Account'
   const user=w.people.find(u=>u.id===w.session)!
-  const [draft,setDraft]=useState(w.prefs),[error,setError]=useState('')
+  const [draft,setDraft]=useState(w.prefs)
+  const [error,setError]=useState('')
+
   const change=(p:Partial<Preferences>)=>setDraft(s=>({...s,...p}))
-  const updateProfile=(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);const name=String(f.get('name')).trim(),email=String(f.get('email')).trim(),avatar=String(f.get('avatar')).trim()
-    if(!name||w.people.some(p=>p.id!==user.id&&p.email.toLowerCase()===email.toLowerCase())||avatar&&!/^https?:\/\//i.test(avatar)){setError('Enter a name, unique email, and an HTTP(S) avatar URL if provided.');return}
-    set(s=>({...s,people:s.people.map(p=>p.id===user.id?{...p,name,email,bio:String(f.get('bio')).trim(),avatar}:p)}));prefs(draft);setError('');toast('Profile and handles saved.') }
-  return <><Head tag="Workspace controls" title="Settings" desc="Manage the way VIVID looks, works, and notifies you."/><Tabs items={settings} value={tab} onChange={s=>go(`settings/${s}`)}/><section className={cx(panel,'mt-4 grid gap-4 p-5')}><Section title={tab}/>
-  {tab==='Account'?<><form className="grid gap-3" onSubmit={updateProfile}><div className="grid gap-3 sm:grid-cols-2"><Field name="Display name"><input name="name" required maxLength={70} className={control} defaultValue={user.name}/></Field><Field name="Email"><input name="email" required type="email" className={control} defaultValue={user.email}/></Field></div><Field name="Avatar URL"><input name="avatar" type="url" className={control} defaultValue={user.avatar}/></Field><Field name="Bio"><textarea name="bio" className={control} defaultValue={user.bio} maxLength={280}/></Field><h3 className="font-bold">Connected platform handles</h3><PlatformFields value={draft} onChange={change}/>{error&&<p role="alert" className="text-sm font-bold">{error}</p>}<Btn style="primary" className="justify-self-start" submit>Save profile</Btn></form><div className="border-t border-line pt-4"><h3 className="font-bold">Account security</h3><p className="my-2 text-sm text-muted">Password changes and verified account security need the live service.</p><Btn href="#reset">Password settings</Btn></div></>:tab==='Appearance'?<><Field name="Color mode"><Select name="Color mode" value={draft.mode} onChange={mode=>change({mode})} options={[{value:'light',label:'Light'},{value:'dark',label:'Dark'},{value:'system',label:'System'}]}/></Field><Field name="Default theme"><Select name="Default theme" value={draft.theme} onChange={theme=>change({theme})} options={[{value:'',label:'VIVID original'},...w.themes.filter(t=>t.published||t.custom).map(t=>({value:t.id,label:t.name}))]}/></Field><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.compact} onChange={e=>change({compact:e.target.checked})}/> Compact workspace spacing</label></>:tab==='Notifications'?<NotificationFields value={draft} onChange={change}/>:tab==='Regional'?<div className="grid gap-3 sm:grid-cols-3"><Field name="Timezone"><Select name="Timezone" value={draft.timezone} onChange={timezone=>change({timezone})} options={zones}/></Field><Field name="Date format"><Select name="Date format" value={draft.dateFormat} onChange={dateFormat=>change({dateFormat})} options={['Readable','ISO']}/></Field><Field name="Time format"><Select name="Time format" value={draft.timeFormat} onChange={timeFormat=>change({timeFormat})} options={['12-hour','24-hour']}/></Field></div>:tab==='Extension'?<><p className="text-sm text-muted">No confirmed connected devices. View installation and platform preferences on the extension page.</p><Btn href="#extension" className="justify-self-start" after="arrow">Extension settings</Btn></>:<><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.privateProfile} onChange={e=>change({privateProfile:e.target.checked})}/> Keep profile private</label><p className="text-sm text-muted">This flag is saved locally. There is no public profile directory in the preview.</p><div className="flex flex-wrap gap-2"><Btn onClick={()=>download('vivid-preview-data.json',JSON.stringify({profile:user,preferences:w.prefs,progress:w.progress,bookmarks:w.bookmarks,events:w.events},null,2))}>Export preview data</Btn>{!['demo','admin'].includes(user.id)&&<Btn icon="trash" onClick={()=>{if(confirm('Delete this local preview profile?')){set(s=>({...s,people:s.people.filter(p=>p.id!==user.id),session:null}));go('landing')}}}>Delete local profile</Btn>}</div></>}
-  {!['Account','Extension'].includes(tab)&&<Btn style="primary" className="justify-self-start" onClick={()=>{const t=w.themes.find(x=>x.id===draft.theme);prefs(draft);if(tab==='Appearance'&&t&&draft.theme!==w.prefs.theme&&draft.mode===w.prefs.mode)applyTheme(t,prefs);toast('Preferences saved.')}}>Save preferences</Btn>}</section></>
+
+  const updateProfile=(e:FormEvent<HTMLFormElement>)=>{
+    e.preventDefault()
+    const f=new FormData(e.currentTarget)
+    const name=String(f.get('name')).trim()
+    const email=String(f.get('email')).trim()
+    const avatar=String(f.get('avatar')).trim()
+
+    if(!name||w.people.some(p=>p.id!==user.id&&p.email.toLowerCase()===email.toLowerCase())||avatar&&!/^https?:\/\//i.test(avatar)){
+      setError('Enter a name, unique email, and an HTTP(S) avatar URL if provided.')
+      return
+    }
+
+    set(s=>({...s,people:s.people.map(p=>p.id===user.id?{...p,name,email,bio:String(f.get('bio')).trim(),avatar}:p)}))
+    prefs(draft)
+    setError('')
+    toast('Profile and handles saved.')
+  }
+
+  return <>
+    <Head tag="Workspace controls" title="Settings" desc="Manage the way VIVID looks, works, and notifies you."/>
+    <Tabs items={settings} value={tab} onChange={s=>go(`settings/${s}`)}/>
+    <section className={cx(panel,'mt-4 grid gap-4 p-5')}>
+      <Section title={tab}/>
+      {tab==='Account'?<>
+        <form className="grid gap-3" onSubmit={updateProfile}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field name="Display name"><input name="name" required maxLength={70} className={control} defaultValue={user.name}/></Field>
+            <Field name="Email"><input name="email" required type="email" className={control} defaultValue={user.email}/></Field>
+          </div>
+          <Field name="Avatar URL"><input name="avatar" type="url" className={control} defaultValue={user.avatar}/></Field>
+          <Field name="Bio"><textarea name="bio" className={control} defaultValue={user.bio} maxLength={280}/></Field>
+          <h3 className="font-bold">Connected platform handles</h3>
+          <PlatformFields value={draft} onChange={change}/>
+          {error&&<p role="alert" className="text-sm font-bold">{error}</p>}
+          <Btn style="primary" className="justify-self-start" submit>Save profile</Btn>
+        </form>
+        <div className="border-t border-line pt-4">
+          <h3 className="font-bold">Account security</h3>
+          <p className="my-2 text-sm text-muted">Password changes and verified account security need the live service.</p>
+          <Btn href="#reset">Password settings</Btn>
+        </div>
+      </>:tab==='Appearance'?<>
+        <Field name="Color mode"><Select name="Color mode" value={draft.mode} onChange={mode=>change({mode})} options={[{value:'light',label:'Light'},{value:'dark',label:'Dark'},{value:'system',label:'System'}]}/></Field>
+        <Field name="Default theme"><Select name="Default theme" value={draft.theme} onChange={theme=>change({theme})} options={[{value:'',label:'VIVID original'},...w.themes.filter(t=>t.published||t.custom).map(t=>({value:t.id,label:t.name}))]}/></Field>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.compact} onChange={e=>change({compact:e.target.checked})}/> Compact workspace spacing</label>
+      </>:tab==='Notifications'?<NotificationFields value={draft} onChange={change}/>:tab==='Regional'?<div className="grid gap-3 sm:grid-cols-3">
+        <Field name="Timezone"><Select name="Timezone" value={draft.timezone} onChange={timezone=>change({timezone})} options={zones}/></Field>
+        <Field name="Date format"><Select name="Date format" value={draft.dateFormat} onChange={dateFormat=>change({dateFormat})} options={['Readable','ISO']}/></Field>
+        <Field name="Time format"><Select name="Time format" value={draft.timeFormat} onChange={timeFormat=>change({timeFormat})} options={['12-hour','24-hour']}/></Field>
+      </div>:tab==='Extension'?<>
+        <p className="text-sm text-muted">No confirmed connected devices. View installation and platform preferences on the extension page.</p>
+        <Btn href="#extension" className="justify-self-start" after="arrow">Extension settings</Btn>
+      </>:<>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.privateProfile} onChange={e=>change({privateProfile:e.target.checked})}/> Keep profile private</label>
+        <p className="text-sm text-muted">This flag is saved locally. There is no public profile directory in the preview.</p>
+        <div className="flex flex-wrap gap-2">
+          <Btn onClick={()=>download('vivid-preview-data.json',JSON.stringify({profile:user,preferences:w.prefs,progress:w.progress,bookmarks:w.bookmarks,events:w.events},null,2))}>Export preview data</Btn>
+          {!['demo','admin'].includes(user.id)&&<Btn icon="trash" onClick={()=>{if(confirm('Delete this local preview profile?')){set(s=>({...s,people:s.people.filter(p=>p.id!==user.id),session:null}));go('landing')}}}>Delete local profile</Btn>}
+        </div>
+      </>}
+      {!['Account','Extension'].includes(tab)&&<Btn style="primary" className="justify-self-start" onClick={()=>{const t=w.themes.find(x=>x.id===draft.theme);prefs(draft);if(tab==='Appearance'&&t&&draft.theme!==w.prefs.theme&&draft.mode===w.prefs.mode)applyTheme(t,prefs);toast('Preferences saved.')}}>Save preferences</Btn>}
+    </section>
+  </>
 }
+
 export function Extension(){
-  const {w,prefs,toast}=useVivid(); const [guide,setGuide]=useState('Install')
+  const {w,prefs,toast}=useVivid()
+  const [guide,setGuide]=useState('Install')
   const options=[{value:'',label:'Workspace default'},...w.themes.filter(t=>t.published).map(t=>({value:t.id,label:t.name}))]
-  return <><Head tag="VIVID for Chrome" title="Chrome extension" desc="Carry your theme and notification preferences into supported coding websites."/><div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[18px] bg-[#3446ce] p-6 text-white"><div><p className="text-sm font-bold">INSTALLATION STATUS</p><h2 className="font-display text-2xl font-extrabold">Not connected</h2><p className="mt-2 text-sm">No official listing or confirmed installation is configured for this preview.</p></div><Btn icon="chrome" onClick={()=>{setGuide('Install');document.getElementById('extension-guide')?.scrollIntoView({block:'nearest'})}}>Installation guide</Btn></div>
-  <Tabs items={['Install','Devices','Platform themes','Troubleshooting']} value={guide} onChange={setGuide}/><section id="extension-guide" className={cx(panel,'mt-4 grid gap-4 p-5')}>
-  {guide==='Install'?<><Section title="Installation and permissions"/><ol className="grid list-inside list-decimal gap-3 text-sm"><li>Install the verified VIVID listing once it is published. If a signed-off developer build is supplied, load that exact build through Chrome’s extension manager.</li><li>Sign into VIVID from the extension and confirm device registration.</li><li>Choose a theme for the supported coding sites. A successful sync requires a backend connection.</li></ol><p className="text-sm text-muted">Review the host permissions before installing. VIVID can style supported sites and show its own notifications; it does not intercept arbitrary desktop alerts.</p><p className="text-sm">Potential platform targets: {platforms.join(', ')}.</p></>:guide==='Devices'?<Empty title="No connected devices" body="Device name, browser, version, last sync and revoke controls require a confirmed connection." icon="chrome"/>:guide==='Platform themes'?w.session?<><Field name="Global extension theme"><Select name="Global extension theme" value={w.prefs.extensionTheme} onChange={extensionTheme=>prefs({extensionTheme})} options={options}/></Field><div className="grid gap-3 sm:grid-cols-2">{platforms.map(p=><div key={p} className="rounded-xl border border-line p-3"><label className="flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" checked={!w.prefs.extensionDisabled.includes(p)} onChange={()=>prefs({extensionDisabled:toggle(w.prefs.extensionDisabled,p)})}/>{p}</label><Select name={`${p} theme`} value={w.prefs.extensionByPlatform[p]??''} onChange={v=>prefs({extensionByPlatform:{...w.prefs.extensionByPlatform,[p]:v}})} options={options}/></div>)}</div><p className="text-sm text-muted">Preferences are saved locally. Sync is unavailable without an installed, registered extension.</p><Btn className="justify-self-start" onClick={()=>{prefs({extensionTheme:'',extensionByPlatform:{},extensionDisabled:[]});toast('Local extension preferences reset.')}}>Reset extension preferences</Btn></>:<Btn href="#login" className="justify-self-start">Open a preview profile</Btn>:<><Section title="Troubleshooting"/><p className="text-sm">If a registered build isn’t applying a theme, check that site access is allowed, the platform is enabled, and you are signed into the same account. Refresh the coding-site tab after changing a theme.</p><p className="text-sm text-muted">Version, release updates, live compatibility and last sync are not available in this preview.</p></>}</section></>
+
+  return <>
+    <Head tag="VIVID for Chrome" title="Chrome extension" desc="Carry your theme and notification preferences into supported coding websites."/>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[18px] bg-[#3446ce] p-6 text-white">
+      <div>
+        <p className="text-sm font-bold">INSTALLATION STATUS</p>
+        <h2 className="font-display text-2xl font-extrabold">Not connected</h2>
+        <p className="mt-2 text-sm">No official listing or confirmed installation is configured for this preview.</p>
+      </div>
+      <Btn icon="chrome" onClick={()=>{setGuide('Install');document.getElementById('extension-guide')?.scrollIntoView({block:'nearest'})}}>Installation guide</Btn>
+    </div>
+    <Tabs items={['Install','Devices','Platform themes','Troubleshooting']} value={guide} onChange={setGuide}/>
+    <section id="extension-guide" className={cx(panel,'mt-4 grid gap-4 p-5')}>
+      {guide==='Install'?<>
+        <Section title="Installation and permissions"/>
+        <ol className="grid list-inside list-decimal gap-3 text-sm">
+          <li>Install the verified VIVID listing once it is published. If a signed-off developer build is supplied, load that exact build through Chrome’s extension manager.</li>
+          <li>Sign into VIVID from the extension and confirm device registration.</li>
+          <li>Choose a theme for the supported coding sites. A successful sync requires a backend connection.</li>
+        </ol>
+        <p className="text-sm text-muted">Review the host permissions before installing. VIVID can style supported sites and show its own notifications; it does not intercept arbitrary desktop alerts.</p>
+        <p className="text-sm">Potential platform targets: {platforms.join(', ')}.</p>
+      </>:guide==='Devices'?<Empty title="No connected devices" body="Device name, browser, version, last sync and revoke controls require a confirmed connection." icon="chrome"/>:guide==='Platform themes'?w.session?<>
+        <Field name="Global extension theme"><Select name="Global extension theme" value={w.prefs.extensionTheme} onChange={extensionTheme=>prefs({extensionTheme})} options={options}/></Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {platforms.map(p=><div key={p} className="rounded-xl border border-line p-3">
+            <label className="flex min-h-11 items-center gap-2 text-sm font-bold">
+              <input type="checkbox" checked={!w.prefs.extensionDisabled.includes(p)} onChange={()=>prefs({extensionDisabled:toggle(w.prefs.extensionDisabled,p)})}/>
+              {p}
+            </label>
+            <Select name={`${p} theme`} value={w.prefs.extensionByPlatform[p]??''} onChange={v=>prefs({extensionByPlatform:{...w.prefs.extensionByPlatform,[p]:v}})} options={options}/>
+          </div>)}
+        </div>
+        <p className="text-sm text-muted">Preferences are saved locally. Sync is unavailable without an installed, registered extension.</p>
+        <Btn className="justify-self-start" onClick={()=>{prefs({extensionTheme:'',extensionByPlatform:{},extensionDisabled:[]});toast('Local extension preferences reset.')}}>Reset extension preferences</Btn>
+      </>:<Btn href="#login" className="justify-self-start">Open a preview profile</Btn>:<>
+        <Section title="Troubleshooting"/>
+        <p className="text-sm">If a registered build isn’t applying a theme, check that site access is allowed, the platform is enabled, and you are signed into the same account. Refresh the coding-site tab after changing a theme.</p>
+        <p className="text-sm text-muted">Version, release updates, live compatibility and last sync are not available in this preview.</p>
+      </>}
+    </section>
+  </>
 }
