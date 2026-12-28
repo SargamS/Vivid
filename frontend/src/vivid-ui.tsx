@@ -49,7 +49,72 @@ export const prettyDate=(time:number,prefs:Preferences,format:'full'|'day'|'time
   const d:Intl.DateTimeFormatOptions=format==='full'?{weekday:'long',month:'long',day:'numeric',year:'numeric'}:format==='day'?{month:'short',day:'numeric',year:'numeric'}:format==='time'?clock:{month:'short',day:'numeric',...clock}
   return new Intl.DateTimeFormat('en-US',{...d,timeZone:prefs.timezone}).format(time)
 }
-export function PlatformMark({platform}:{platform:Platform}){const i=platforms.indexOf(platform);return <span aria-hidden="true" className={cx('grid size-9 shrink-0 place-items-center rounded-[9px] text-sm font-extrabold', ['bg-[#e9eeff] text-[#3548bc]','bg-[#fff0dd] text-[#85420b]','bg-[#eee7df] text-[#644637]','bg-[#e8e9f0] text-[#242944]','bg-[#e7f2e9] text-[#2c6637]','bg-[#e2f5e9] text-[#23643f]'][i])}>{i===0?<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1" y="7" width="3" height="7" rx="1" fill="#f4aa32"/><rect x="6.5" y="2" width="3" height="12" rx="1" fill="#4267c7"/><rect x="12" y="5" width="3" height="9" rx="1" fill="#d94d4f"/></svg>:['','‹','CC','A','G','H'][i]}</span>}
+export function PlatformMark({platform}:{platform:Platform}) {
+  const logos:Record<string,{src:string;alt:string}> = {
+    codeforces: {
+      src:'https://cdn.simpleicons.org/codeforces/1F8ACB',
+      alt:'Codeforces'
+    },
+    leetcode: {
+      src:'https://cdn.simpleicons.org/leetcode/FFA116',
+      alt:'LeetCode'
+    },
+    codechef: {
+      src:'https://cdn.simpleicons.org/codechef/5B4638',
+      alt:'CodeChef'
+    },
+    atcoder: {
+      src:'https://cdn.simpleicons.org/atcoder/222222',
+      alt:'AtCoder'
+    },
+    geeksforgeeks: {
+      src:'https://cdn.simpleicons.org/geeksforgeeks/2F8D46',
+      alt:'GeeksforGeeks'
+    },
+    hackerrank: {
+      src:'https://cdn.simpleicons.org/hackerrank/2EC866',
+      alt:'HackerRank'
+    }
+  }
+
+  const key = String(platform).toLowerCase().replace(/[^a-z]/g,'')
+  const logo = logos[key]
+
+  const backgrounds:Record<string,string> = {
+    codeforces:'bg-[#e9eeff]',
+    leetcode:'bg-[#fff0dd]',
+    codechef:'bg-[#eee7df]',
+    atcoder:'bg-[#e8e9f0]',
+    geeksforgeeks:'bg-[#e7f2e9]',
+    hackerrank:'bg-[#e2f5e9]'
+  }
+
+  return (
+    <span
+      aria-label={logo?.alt ?? String(platform)}
+      className={cx(
+        'grid size-9 shrink-0 place-items-center rounded-[9px]',
+        backgrounds[key] ?? 'bg-paper'
+      )}
+    >
+      {logo ? (
+        <img
+          src={logo.src}
+          alt={logo.alt}
+          loading="lazy"
+          className="size-6 object-contain"
+          onError={e => {
+            e.currentTarget.style.display = 'none'
+          }}
+        />
+      ) : (
+        <span className="text-xs font-extrabold">
+          {String(platform).slice(0,2).toUpperCase()}
+        </span>
+      )}
+    </span>
+  )
+}
 export function TimeLeft({contest,large=false}:{contest:Contest;large?:boolean}){const {now}=useVivid();if(contest.start<=now)return <span>{contest.start+contest.duration*60000>now?'Live now':'Ended'}</span>;const [d,h,m,s]=countdown(contest.start,now);return large?<div className="flex items-start gap-2.5" aria-label={`${d} days, ${h} hours, ${m} minutes`} role="timer">{[d,h,m,s].map((value,i)=><div key={i} className="min-w-10 text-center"><div className="rounded-lg border border-[#e8c8d5] bg-[#fff4f7] px-2 py-1 font-display text-xl leading-none font-extrabold tabular-nums">{String(value).padStart(2,'0')}</div><div className="mt-1 text-xs font-bold tracking-wider text-[#6f4357]">{['DAY','HRS','MIN','SEC'][i]}</div></div>)}</div>:<span className="tabular-nums">{d?`${d}d ${h}h`:`${h}h ${m}m`}</span>}
 export function Avatar({name,image,size='size-9'}:{name:string;image?:string;size?:string}) {return <span className={cx('relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-[#f6d9c9] font-bold text-[#6b321d]',size)}>{name.split(' ').map(n=>n[0]).slice(0,2).join('')}{image&&<img src={image} alt="" className="absolute inset-0 size-full object-cover" onError={e=>e.currentTarget.hidden=true}/>}</span>}
 export function download(name:string,content:string,type='application/json') {const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
