@@ -1,7 +1,7 @@
 
 import {useEffect,useState,type FormEvent} from 'react'
 import {api} from './api'
-import {dayKey,fromLocal,id,localValue,noticeTypes,platformURLs,platforms,stage,toggle,type EventItem} from './vivid-service'
+import {dayKey,fromLocal,id,localValue,noticeTypes,platforms,stage,toggle,type EventItem} from './vivid-service'
 import {Btn,Empty,Field,Head,Pill,PlatformMark,Select,Tabs,TimeLeft,control,cx,panel,prettyDate,useVivid} from './vivid-ui'
 
 const includes=(value:string,query:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
@@ -88,16 +88,32 @@ export function ContestView(){
         <Select name="Sort contests" value={sort} onChange={setSort} options={['Start date','Duration','Platform']}/>
         <input type="date" aria-label="Filter by start date" className={control} value={date} onChange={e=>setDate(e.target.value)}/>
       </div>
-      {layout==='List'?<div className={cx(panel,'divide-y divide-line px-4 sm:px-5')}>
-        {contests.map(c=><button key={c.id} onClick={()=>open('contest',c.id)} className="flex min-h-24 w-full flex-wrap items-center gap-4 py-4 text-left hover:bg-paper">
-          <PlatformMark platform={c.platform}/>
-          <span className="min-w-[160px] flex-1">
-            <strong className="block text-base sm:text-lg">{c.title}</strong>
-            <span className="text-sm text-muted">{c.platform} · {prettyDate(c.start,w.prefs)} · {c.duration} min</span>
-          </span>
-          <Pill tone={stage(c,now)==='Past'?'orange':stage(c,now)==='Ongoing'?'green':'orange'}>{stage(c,now)==='Past'?'Closed':stage(c,now)==='Ongoing'?'Live':c.registration}</Pill>
-          <strong className="text-sm"><TimeLeft contest={c}/></strong>
-        </button>)}
+
+      {layout==='List'?<div className="grid gap-3">
+        {contests.map(c=>{
+          const content=<div className="flex min-h-32 w-full flex-wrap items-center gap-4 p-5 sm:gap-5 sm:p-6 text-left">
+            <div className="shrink-0 scale-110 sm:scale-125">
+              <PlatformMark platform={c.platform}/>
+            </div>
+            <span className="min-w-[180px] flex-1">
+              <strong className="block text-lg font-extrabold sm:text-xl">{c.title}</strong>
+              <span className="mt-1 block text-sm text-muted sm:text-base">{c.platform} · {prettyDate(c.start,w.prefs)} · {c.duration} min</span>
+              <span className="mt-2 block text-xs font-semibold text-muted">View contest details <span aria-hidden="true">↗</span></span>
+            </span>
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+              <Pill tone={stage(c,now)==='Past'?'orange':stage(c,now)==='Ongoing'?'green':'orange'}>{stage(c,now)==='Past'?'Closed':stage(c,now)==='Ongoing'?'Live':c.registration}</Pill>
+              <strong className="min-w-24 text-sm sm:text-base"><TimeLeft contest={c}/></strong>
+            </div>
+          </div>
+
+          return c.url
+            ?<a key={c.id} href={c.url} target="_blank" rel="noopener noreferrer" className={cx(panel,'block overflow-hidden transition-all hover:-translate-y-0.5 hover:border-brand hover:shadow-md')}>
+              {content}
+            </a>
+            :<button key={c.id} type="button" onClick={()=>open('contest',c.id)} className={cx(panel,'block w-full overflow-hidden text-left transition-all hover:border-brand hover:shadow-md')}>
+              {content}
+            </button>
+        })}
         {!contests.length&&<Empty title="No matching contests" body="Try a different date, search, or platform."/>}
       </div>:<CalendarBoard/>}
     </div>
@@ -401,7 +417,7 @@ export function Notifications(){
   const mark=async(n:{id:string;read:boolean})=>{try{await api.post('/notifications/read',{ids:[n.id],read:!n.read});set(s=>({...s,notices:s.notices.map(x=>x.id===n.id?{...x,read:!n.read}:x)}))}catch(e){toast(apiError(e))}}
 
   return <><Head tag="Inbox" title="Notifications" desc={`${w.notices.filter(n=>!n.read).length} unread updates in your workspace.`} action={<div className="flex flex-wrap gap-2"><Btn icon="check" onClick={async()=>{try{await api.post('/notifications/read',{all:true});set(s=>({...s,notices:s.notices.map(n=>({...n,read:true}))}))}catch(e){toast(apiError(e))}}}>Mark all read</Btn><Btn icon="settings" href="#settings/Notifications">Preferences</Btn></div>}/>
-    <Tabs items={['All','Unread','Read']} value={status} onChange={s=>{setStatus(s);setPage(0)}}/>
+    <Tabs items={['All','Unread','Read']} value={status} onChange={setStatus}/>
     <div className="my-4 grid gap-2 sm:grid-cols-2">
       <input className={control} aria-label="Search notifications" placeholder="Search notifications…" value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/>
       <Select name="Notification type" value={type} onChange={s=>{setType(s);setPage(0)}} options={['All types',...noticeTypes]}/>
@@ -433,7 +449,9 @@ export function ContestDetails({itemId,close}:{itemId:string;close:()=>void}){
     <p>{prettyDate(c.start,w.prefs)} · {w.prefs.timezone} · <TimeLeft contest={c}/></p>
     <p className="text-sm text-muted">Contest information is loaded from the VIVID contest feed.</p>
     <div className="flex flex-wrap gap-2">
-      <Btn style="primary" external href={c.url||platformURLs[c.platform]} after="external">Open contest</Btn>
+      {c.url
+        ?<Btn style="primary" external href={c.url} after="external">Open contest</Btn>
+        :<span className="self-center text-sm text-muted">Exact contest URL unavailable.</span>}
       <Btn icon="calendar" onClick={()=>open('calendar-add',c.id)}>Add to calendar</Btn>
       <Btn icon="bell" onClick={()=>open('reminder',c.id)}>Set reminder</Btn>
       <Btn icon="bookmark" pressed={w.bookmarks.includes(c.id)} onClick={()=>set(s=>({...s,bookmarks:toggle(s.bookmarks,c.id)}))}>{w.bookmarks.includes(c.id)?'Bookmarked':'Bookmark'}</Btn>
