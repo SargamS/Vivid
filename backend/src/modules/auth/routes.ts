@@ -232,6 +232,7 @@ route({
   },
 });
 
+
 // REQUEST PASSWORDLESS LOGIN OTP
 route({
   method: 'post',
@@ -242,6 +243,15 @@ route({
   body: z.object({ email }),
   handler: async ({ body }) => {
     const u = await byEmail(body.email);
+
+    if (u && u.status === 'ACTIVE' && !u.emailVerifiedAt) {
+      await sendVerification(u.id, u.email);
+
+      return {
+        message: 'Verify your email before signing in.',
+        needsVerification: true,
+      };
+    }
 
     if (u && u.emailVerifiedAt && u.status === 'ACTIVE') {
       await sendLoginOtp(u.id, u.email);
