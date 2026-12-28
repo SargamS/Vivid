@@ -298,7 +298,20 @@ function PlatformFields({value,onChange}:{value:Preferences;onChange:(change:Par
         <input type="checkbox" checked={value.platforms.includes(p)} onChange={()=>onChange({platforms:toggle(value.platforms,p)})}/>
         {p}
       </label>
-      <input aria-label={`${p} handle`} className={control} placeholder={`${p} handle`} value={value.handles[p]??''} onChange={e=>onChange({handles:{...value.handles,[p]:e.target.value}}}/>
+      <input
+  aria-label={`${p} handle`}
+  className={control}
+  placeholder={`${p} handle`}
+  value={value.handles[p] ?? ''}
+  onChange={e =>
+    onChange({
+      handles: {
+        ...value.handles,
+        [p]: e.target.value,
+      },
+    })
+  }
+/>
     </div>)}
   </div>
 }
