@@ -10,6 +10,19 @@ type ApiOptions = {
   query?: Record<string, string | number | boolean | undefined>;
 };
 
+// Keep the login token across page refreshes in this browser tab.
+let authToken = sessionStorage.getItem('vivid_token');
+
+export function setAuthToken(token: string | null) {
+  authToken = token;
+
+  if (token) {
+    sessionStorage.setItem('vivid_token', token);
+  } else {
+    sessionStorage.removeItem('vivid_token');
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -40,6 +53,9 @@ async function request<T>(
     headers: {
       ...(options.body !== undefined
         ? { 'Content-Type': 'application/json' }
+        : {}),
+      ...(authToken
+        ? { Authorization: `Bearer ${authToken}` }
         : {}),
     },
     ...(options.body !== undefined
