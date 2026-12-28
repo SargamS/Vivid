@@ -1,0 +1,9 @@
+
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://vivid-46cm.onrender.com/api/$1"
+    }
+  ]
+}
