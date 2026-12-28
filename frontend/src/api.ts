@@ -1,8 +1,5 @@
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL ||
-  'https://vivid-46cm.onrender.com/api/v1'
-).replace(/\/$/, '');
+const API_BASE_URL = '/api/v1';
 
 type ApiOptions = {
   method?: string;
@@ -39,7 +36,10 @@ async function request<T>(
   path: string,
   options: ApiOptions = {}
 ): Promise<T> {
-  const url = new URL(`${API_BASE_URL}${path}`);
+  const url = new URL(
+    `${API_BASE_URL}${path}`,
+    window.location.origin
+  );
 
   Object.entries(options.query || {}).forEach(([key, value]) => {
     if (value !== undefined) {
