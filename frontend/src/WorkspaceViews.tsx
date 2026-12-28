@@ -187,12 +187,21 @@ function CalendarBoard(){
   const zone=w.prefs.timezone
   const [view,setView]=useState('Month'),[cursor,setCursor]=useState(()=>utcDate(dayKey(now,zone))),[filter,setFilter]=useState('All categories'),[remote,setRemote]=useState<CalendarEntry[]>([])
 
-  useEffect(()=>{
-    let live=true
-    const apiView=view==='Week'?'week':view==='Day'?'day':'month'
-    const load=()=>api.get<any>('/calendar',{view:apiView,date:keyFrom(cursor)}).then(result=>{
+useEffect(()=>{
+  let live=true
+  const apiView=view==='Week'?'week':view==='Day'?'day':'month'
+
+  const load=()=>api.get<any>('/calendar',{view:apiView,date:keyFrom(cursor)})
+    .then(result=>{
       if(!live)return
-      const colors:Record<string,string>={contest:'#404dd0',potd:'#d33772',event:'#ff773d',reminder:'#29966b'}
+
+      const colors:Record<string,string>={
+        contest:'#404dd0',
+        potd:'#d33772',
+        event:'#ff773d',
+        reminder:'#29966b'
+      }
+
       setRemote(asArray(result.items).map((e:any)=>({
         id:e.id,
         title:e.title,
@@ -200,17 +209,22 @@ function CalendarBoard(){
         type:e.type==='potd'?'Daily problem':e.type==='contest'?'Contest':e.type==='reminder'?'Reminder':'Event',
         color:colors[e.type]??'#ff773d',
         url:e.url??undefined
-      }))).catch(e=>toast(apiError(e)))
-    }
+      })))
+    })
+    .catch(e=>{
+      if(live)toast(apiError(e))
+    })
 
-    load()
-    const refresh=()=>load()
-    window.addEventListener('vivid-calendar-refresh',refresh)
-    return()=>{
-      live=false
-      window.removeEventListener('vivid-calendar-refresh',refresh)
-    }
-  },[view,cursor])
+  load()
+
+  const refresh=()=>load()
+  window.addEventListener('vivid-calendar-refresh',refresh)
+
+  return()=>{
+    live=false
+    window.removeEventListener('vivid-calendar-refresh',refresh)
+  }
+},[view,cursor])
 
   const monthFirst=new Date(Date.UTC(cursor.getUTCFullYear(),cursor.getUTCMonth(),1,12))
   const start=view==='Month'?move(monthFirst,-monthFirst.getUTCDay()):view==='Week'?move(cursor,-cursor.getUTCDay()):cursor
