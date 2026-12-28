@@ -12,7 +12,13 @@ const updatedAt = () => ts('updated_at').notNull().defaultNow().$onUpdate(() => 
 
 export const roleEnum = pgEnum('role', ['USER', 'ADMIN', 'SUPER_ADMIN']);
 export const userStatus = pgEnum('user_status', ['ACTIVE', 'SUSPENDED']);
-export const tokenPurpose = pgEnum('token_purpose', ['VERIFY_EMAIL', 'RESET_PASSWORD', 'EXTENSION_PAIR', 'CALENDAR_FEED']);
+export const tokenPurpose = pgEnum('token_purpose', [
+  'VERIFY_EMAIL',
+  'LOGIN_OTP',
+  'RESET_PASSWORD',
+  'EXTENSION_PAIR',
+  'CALENDAR_FEED',
+]);
 export const sessionKind = pgEnum('session_kind', ['web', 'extension']);
 export const progressStatus = pgEnum('progress_status', ['ATTEMPTED', 'SOLVED']);
 export const visibility = pgEnum('visibility', ['private', 'unlisted', 'public']);
