@@ -49,36 +49,9 @@ export const prettyDate=(time:number,prefs:Preferences,format:'full'|'day'|'time
   const d:Intl.DateTimeFormatOptions=format==='full'?{weekday:'long',month:'long',day:'numeric',year:'numeric'}:format==='day'?{month:'short',day:'numeric',year:'numeric'}:format==='time'?clock:{month:'short',day:'numeric',...clock}
   return new Intl.DateTimeFormat('en-US',{...d,timeZone:prefs.timezone}).format(time)
 }
-export function PlatformMark({platform}:{platform:Platform}) {
-  const logos:Record<string,{src:string;alt:string}> = {
-    codeforces: {
-      src:'https://cdn.simpleicons.org/codeforces/1F8ACB',
-      alt:'Codeforces'
-    },
-    leetcode: {
-      src:'https://cdn.simpleicons.org/leetcode/FFA116',
-      alt:'LeetCode'
-    },
-    codechef: {
-      src:'https://cdn.simpleicons.org/codechef/5B4638',
-      alt:'CodeChef'
-    },
-    atcoder: {
-      src:'https://cdn.simpleicons.org/atcoder/222222',
-      alt:'AtCoder'
-    },
-    geeksforgeeks: {
-      src:'https://cdn.simpleicons.org/geeksforgeeks/2F8D46',
-      alt:'GeeksforGeeks'
-    },
-    hackerrank: {
-      src:'https://cdn.simpleicons.org/hackerrank/2EC866',
-      alt:'HackerRank'
-    }
-  }
 
+export function PlatformMark({platform}:{platform:Platform}) {
   const key = String(platform).toLowerCase().replace(/[^a-z]/g,'')
-  const logo = logos[key]
 
   const backgrounds:Record<string,string> = {
     codeforces:'bg-[#e9eeff]',
@@ -89,18 +62,40 @@ export function PlatformMark({platform}:{platform:Platform}) {
     hackerrank:'bg-[#e2f5e9]'
   }
 
+  const logos:Record<string,string> = {
+    leetcode:'https://cdn.simpleicons.org/leetcode/FFA116',
+    codechef:'https://cdn.simpleicons.org/codechef/5B4638',
+    geeksforgeeks:'https://cdn.simpleicons.org/geeksforgeeks/2F8D46',
+    hackerrank:'https://cdn.simpleicons.org/hackerrank/2EC866'
+  }
+
   return (
     <span
-      aria-label={logo?.alt ?? String(platform)}
+      aria-label={String(platform)}
       className={cx(
         'grid size-9 shrink-0 place-items-center rounded-[9px]',
         backgrounds[key] ?? 'bg-paper'
       )}
     >
-      {logo ? (
+      {key === 'codeforces' ? (
+        <svg width="25" height="25" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="3" y="13" width="6" height="16" rx="1.5" fill="#F5A623"/>
+          <rect x="13" y="4" width="6" height="25" rx="1.5" fill="#2878D0"/>
+          <rect x="23" y="9" width="6" height="20" rx="1.5" fill="#E34B4B"/>
+        </svg>
+      ) : key === 'atcoder' ? (
         <img
-          src={logo.src}
-          alt={logo.alt}
+          src="https://img.atcoder.jp/assets/atcoder.png"
+          alt="AtCoder"
+          className="size-7 object-contain"
+          onError={e => {
+            e.currentTarget.style.display = 'none'
+          }}
+        />
+      ) : logos[key] ? (
+        <img
+          src={logos[key]}
+          alt={String(platform)}
           loading="lazy"
           className="size-6 object-contain"
           onError={e => {
