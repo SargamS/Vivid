@@ -110,9 +110,53 @@ const authTitles:Record<string,string>={
 }
 
 export function Auth({page}:{page:string}){
-  const {w,set,toast}=useVivid()
+  const {set,toast}=useVivid()
   const [error,setError]=useState('')
   const [loading,setLoading]=useState(false)
+
+  const [loginStep,setLoginStep]=useState<'email'|'otp'>('email')
+  const [loginEmail,setLoginEmail]=useState('')
+
+  const [forgotStep,setForgotStep]=useState<'email'|'otp'>('email')
+  const [forgotEmail,setForgotEmail]=useState('')
+
+  const [verifyEmail,setVerifyEmail]=useState('')
+
+  const finishLogin=async(token:string)=>{
+    setAuthToken(token)
+
+    const me=await api.get<{
+      id:string
+      email:string
+      role:string
+      createdAt:string
+      profile?:{
+        displayName?:string
+        bio?:string
+        avatarUrl?:string
+      }
+    }>('/users/me')
+
+    const person:Person={
+      id:me.id,
+      name:me.profile?.displayName||me.email.split('@')[0],
+      email:me.email,
+      bio:me.profile?.bio||'',
+      avatar:me.profile?.avatarUrl||'',
+      role:['ADMIN','SUPER_ADMIN'].includes(me.role)?'Admin':'Member',
+      joined:Date.parse(me.createdAt)||Date.now(),
+      suspended:false
+    }
+
+    set(s=>({
+      ...s,
+      session:person.id,
+      people:[...s.people.filter(p=>p.id!==person.id),person]
+    }))
+
+    toast('Welcome to VIVID!')
+    go(person.role==='Admin'?'admin':'home')
+  }
 
   const submit=async(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault()
@@ -139,72 +183,107 @@ export function Auth({page}:{page:string}){
           timezone:browserZone
         })
 
-        toast('Verification email requested. Check your inbox.')
+        setVerifyEmail(email)
+        toast('Verification code sent. Check your inbox.')
         go('verify')
       }
 
       else if(page==='login'){
-        const result=await api.post<{
-          token:string
-          user:{id:string;email:string;role:string}
-        }>('/auth/login',{email,password})
+        if(loginStep==='email'){
+          const result=await api.post<{
+            message?:string
+            needsVerification?:boolean
+          }>('/auth/login/request',{email})
 
-        setAuthToken(result.token)
+          setLoginEmail(email)
 
-        const me=await api.get<{
-          id:string
-          email:string
-          role:string
-          createdAt:string
-          profile?:{
-            displayName?:string
-            bio?:string
-            avatarUrl?:string
+          if(result.needsVerification){
+            setVerifyEmail(email)
+            toast('Verify your email before signing in.')
+            go('verify')
+          }else{
+            setLoginStep('otp')
+            toast('If your account can sign in, a code has been sent.')
           }
-        }>('/users/me')
+        }else{
+          if(!token||!/^\d{6}$/.test(token)){
+            throw Error('Enter the 6-digit code sent to your email.')
+          }
 
-        const person:Person={
-          id:me.id,
-          name:me.profile?.displayName||me.email.split('@')[0],
-          email:me.email,
-          bio:me.profile?.bio||'',
-          avatar:me.profile?.avatarUrl||'',
-          role:['ADMIN','SUPER_ADMIN'].includes(me.role)?'Admin':'Member',
-          joined:Date.parse(me.createdAt)||Date.now(),
-          suspended:false
+          const result=await api.post<{token:string}>(
+            '/auth/login/verify',
+            {email:loginEmail,token}
+          )
+
+          await finishLogin(result.token)
         }
-
-        set(s=>({
-          ...s,
-          session:person.id,
-          people:[...s.people.filter(p=>p.id!==person.id),person]
-        }))
-
-        toast('Welcome back!')
-        go(person.role==='Admin'?'admin':'home')
-      }
-
-      else if(page==='forgot'){
-        await api.post('/auth/forgot-password',{email})
-        toast('If an account exists, a password reset email has been sent.')
       }
 
       else if(page==='verify'){
-        if(!token)throw Error('Enter the verification token from your email.')
-        await api.post('/auth/verify-email',{token})
-        toast('Email verified. You can now log in.')
-        go('login')
+        if(!token||!/^\d{6}$/.test(token)){
+          throw Error('Enter the 6-digit verification code.')
+        }
+
+        const result=await api.post<{token?:string}>(
+          '/auth/verify-email',
+          {token}
+        )
+
+        if(result.token){
+          await finishLogin(result.token)
+        }else{
+          toast('Email verified! You can now sign in.')
+          go('login')
+        }
+      }
+
+      else if(page==='forgot'){
+        if(forgotStep==='email'){
+          await api.post('/auth/forgot-password',{email})
+          setForgotEmail(email)
+          setForgotStep('otp')
+          toast('If an account exists, a reset code has been sent.')
+        }else{
+          if(!token||!/^\d{6}$/.test(token)){
+            throw Error('Enter the 6-digit password reset code.')
+          }
+
+          const newPassword=String(f.get('password')??'')
+
+          if(newPassword.length<10){
+            throw Error('Your new password must have at least 10 characters.')
+          }
+
+          if(newPassword!==f.get('confirm')){
+            throw Error('The passwords do not match.')
+          }
+
+          await api.post('/auth/reset-password',{
+            token,
+            password:newPassword
+          })
+
+          toast('Password reset successfully. Sign in with your email.')
+          setForgotStep('email')
+          go('login')
+        }
       }
 
       else if(page==='reset'){
+        if(!token||!/^\d{6}$/.test(token)){
+          throw Error('Enter the 6-digit password reset code.')
+        }
+
+        if(password.length<10){
+          throw Error('Your new password must have at least 10 characters.')
+        }
+
         if(password!==f.get('confirm')){
           throw Error('The passwords do not match.')
         }
 
-        if(!token)throw Error('Enter the password reset token from your email.')
-
         await api.post('/auth/reset-password',{token,password})
-        toast('Password reset successfully. Please log in.')
+        toast('Password reset successfully.')
         go('login')
       }
     }catch(err){
@@ -213,6 +292,45 @@ export function Auth({page}:{page:string}){
       setLoading(false)
     }
   }
+
+  const resend=async()=>{
+    setError('')
+    setLoading(true)
+
+    try{
+      if(page==='login'){
+        await api.post('/auth/login/request',{email:loginEmail})
+        toast('If your account can sign in, a new code has been sent.')
+      }else{
+        await api.post('/auth/resend-verification',{email:verifyEmail})
+        toast('A new verification code has been sent.')
+      }
+    }catch(err){
+      setError(err instanceof Error?err.message:'Unable to resend the code.')
+    }finally{
+      setLoading(false)
+    }
+  }
+
+  const title=
+    page==='signup'?'Make it VIVID.':
+    page==='login'?'Welcome back.':
+    page==='verify'?'Verify your email.':
+    page==='forgot'?'Reset your password.':
+    'Set a new password.'
+
+  const description=
+    page==='signup'?'Create your account and verify your email address.':
+    page==='login'
+      ?loginStep==='email'
+        ?'Enter your email and we’ll send you a sign-in code.'
+        :'Enter the 6-digit code sent to your email.'
+    :page==='verify'?'Enter the 6-digit verification code sent to your email.':
+    page==='forgot'
+      ?forgotStep==='email'
+        ?'Enter your email to receive a password reset code.'
+        :'Enter your reset code and choose a new password.'
+    :'Enter your reset code and choose a new password.'
 
   return <div className="grid min-h-dvh md:grid-cols-2">
     <div className="relative hidden overflow-hidden bg-brand p-10 text-[#211815] md:grid md:content-start">
@@ -226,57 +344,113 @@ export function Auth({page}:{page:string}){
     <main className="mx-auto grid w-full max-w-lg content-center p-6 sm:p-10">
       <Btn style="ghost" href="#landing" icon="left" className="mb-6 justify-self-start">VIVID home</Btn>
 
-      <Head
-        tag="VIVID / Account"
-        title={authTitles[page]??authTitles.login}
-        desc={
-          page==='signup'?'Create your account and verify your email.':
-          page==='login'?'Sign in to your VIVID workspace.':
-          page==='verify'?'Enter the verification token sent to your email.':
-          page==='forgot'?'Request a password reset email.':
-          'Enter your reset token and choose a new password.'
-        }
-      />
+      <Head tag="VIVID / Account" title={title} desc={description}/>
 
       <form className="grid gap-3" onSubmit={submit}>
         {page==='signup'&&<Field name="Full name">
-          <input name="name" autoComplete="name" required className={control} maxLength={70}/>
+          <input name="name" autoComplete="name" required maxLength={70} className={control}/>
         </Field>}
 
-        {['login','signup','forgot'].includes(page)&&<Field name="Email address">
+        {page==='signup'&&<Field name="Email address">
           <input type="email" name="email" required autoComplete="email" className={control}/>
         </Field>}
 
-        {['verify','reset'].includes(page)&&<Field name={page==='verify'?'Email verification token':'Password reset token'}>
-          <input name="token" required className={control} autoComplete="one-time-code"/>
+        {page==='login'&&loginStep==='email'&&<Field name="Email address">
+          <input type="email" name="email" required autoComplete="email" className={control}/>
         </Field>}
 
-        {['signup','login','reset'].includes(page)&&<Field name="Password">
-          <input
-            type="password"
-            name="password"
-            minLength={10}
-            autoComplete={page==='login'?'current-password':'new-password'}
-            required
-            className={control}
-          />
+        {page==='login'&&loginStep==='otp'&&<>
+          <Field name="Email address">
+            <input value={loginEmail} readOnly className={control}/>
+          </Field>
+          <Field name="6-digit sign-in code">
+            <input name="token" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" className={control}/>
+          </Field>
+        </>}
+
+        {page==='verify'&&<>
+          <Field name="Email address">
+            <input
+              type="email"
+              name="email"
+              required
+              value={verifyEmail}
+              onChange={e=>setVerifyEmail(e.target.value)}
+              autoComplete="email"
+              className={control}
+            />
+          </Field>
+          <Field name="6-digit verification code">
+            <input name="token" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" className={control}/>
+          </Field>
+        </>}
+
+        {page==='forgot'&&forgotStep==='email'&&<Field name="Email address">
+          <input type="email" name="email" required autoComplete="email" className={control}/>
         </Field>}
 
-        {['signup','reset'].includes(page)&&<Field name="Confirm password">
-          <input type="password" name="confirm" minLength={10} autoComplete="new-password" required className={control}/>
-        </Field>}
+        {page==='forgot'&&forgotStep==='otp'&&<>
+          <Field name="Email address">
+            <input value={forgotEmail} readOnly className={control}/>
+          </Field>
+          <Field name="6-digit reset code">
+            <input name="token" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" className={control}/>
+          </Field>
+          <Field name="New password">
+            <input type="password" name="password" minLength={10} required autoComplete="new-password" className={control}/>
+          </Field>
+          <Field name="Confirm new password">
+            <input type="password" name="confirm" minLength={10} required autoComplete="new-password" className={control}/>
+          </Field>
+        </>}
+
+        {page==='signup'&&<>
+          <Field name="Password">
+            <input type="password" name="password" minLength={10} required autoComplete="new-password" className={control}/>
+          </Field>
+          <Field name="Confirm password">
+            <input type="password" name="confirm" minLength={10} required autoComplete="new-password" className={control}/>
+          </Field>
+        </>}
+
+        {page==='reset'&&<>
+          <Field name="6-digit reset code">
+            <input name="token" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className={control}/>
+          </Field>
+          <Field name="New password">
+            <input type="password" name="password" minLength={10} required autoComplete="new-password" className={control}/>
+          </Field>
+          <Field name="Confirm new password">
+            <input type="password" name="confirm" minLength={10} required autoComplete="new-password" className={control}/>
+          </Field>
+        </>}
 
         {error&&<p role="alert" className="text-sm font-bold">{error}</p>}
 
         <Btn submit style="primary" disabled={loading}>
           {loading?'Please wait…':
             page==='signup'?'Create account':
-            page==='login'?'Log in':
-            page==='forgot'?'Send reset email':
+            page==='login'
+              ?loginStep==='email'?'Send sign-in code':'Verify & sign in':
             page==='verify'?'Verify email':
+            page==='forgot'
+              ?forgotStep==='email'?'Send reset code':'Reset password':
             'Reset password'}
         </Btn>
       </form>
+
+      {page==='login'&&loginStep==='otp'&&<div className="mt-3 flex flex-wrap gap-2">
+        <Btn onClick={resend} disabled={loading}>Resend sign-in code</Btn>
+        <Btn onClick={()=>{setLoginStep('email');setError('')}}>Change email</Btn>
+      </div>}
+
+      {page==='verify'&&<div className="mt-3">
+        <Btn onClick={resend} disabled={loading}>Resend verification code</Btn>
+      </div>}
+
+      {page==='forgot'&&forgotStep==='otp'&&<div className="mt-3">
+        <Btn onClick={()=>{setForgotStep('email');setError('')}}>Change email</Btn>
+      </div>}
 
       <div className="mt-4 flex flex-wrap gap-2">
         {page==='login'?<>
@@ -299,19 +473,17 @@ function PlatformFields({value,onChange}:{value:Preferences;onChange:(change:Par
         {p}
       </label>
       <input
-  aria-label={`${p} handle`}
-  className={control}
-  placeholder={`${p} handle`}
-  value={value.handles[p] ?? ''}
-  onChange={e =>
-    onChange({
-      handles: {
-        ...value.handles,
-        [p]: e.target.value,
-      },
-    })
-  }
-/>
+        aria-label={`${p} handle`}
+        className={control}
+        placeholder={`${p} handle`}
+        value={value.handles[p] ?? ''}
+        onChange={e=>onChange({
+          handles:{
+            ...value.handles,
+            [p]:e.target.value,
+          },
+        })}
+      />
     </div>)}
   </div>
 }
