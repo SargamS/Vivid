@@ -219,7 +219,12 @@ function findGfgProblem(value: unknown, depth = 0): Record<string, unknown> | nu
 }
 
 async function fetchGfgPotd(): Promise<ProblemRecord> {
-  const payload = await getJson<unknown>('https://www.geeksforgeeks.org/api/vr/problems-of-day/problem/today/', { minGapMs: 2500, headers: { referer: 'https://www.geeksforgeeks.org/problem-of-the-day/' } });
+  const payload = await getJson<unknown>('https://practiceapi.geeksforgeeks.org/api/vr/problems-of-day/problem/today/', { minGapMs: 2500, headers: { referer: 'https://www.geeksforgeeks.org/problem-of-the-day/', origin: 'https://www.geeksforgeeks.org' } });
+  const root = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  const dailyDate = String(root.date ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dailyDate)) throw new Error('GeeksforGeeks POTD response did not contain a valid daily date');
+  const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  if (dailyDate !== todayIst) throw new Error(`GeeksforGeeks POTD date mismatch: expected ${todayIst}, received ${dailyDate}`);
   const row = findGfgProblem(payload);
   if (!row) throw new Error('GeeksforGeeks POTD response did not contain a recognisable problem');
   const title = String(row.problem_name ?? row.title ?? row.name ?? row.problemName ?? '').trim();
@@ -233,6 +238,7 @@ async function fetchGfgPotd(): Promise<ProblemRecord> {
   const rawDifficulty = String(row.difficulty ?? '').trim().toLowerCase();
   const difficulty = rawDifficulty === 'basic' || rawDifficulty === 'easy' ? 'Easy'
     : rawDifficulty === 'medium' ? 'Medium' : rawDifficulty === 'hard' ? 'Hard' : null;
+  if (!/^https:\/\/www\.geeksforgeeks\.org\/problems\//i.test(url)) throw new Error('GeeksforGeeks POTD returned an unexpected problem URL');
   return { platform: 'geeksforgeeks', externalId: id, title, url, difficulty, rating: null, tags: Array.isArray(row.tags) ? row.tags.map(String) : [] };
 }
 
@@ -240,8 +246,8 @@ export const geeksforgeeks: Adapter = {
   name: 'geeksforgeeks-official-potd', platforms: ['geeksforgeeks'], official: true,
   configured: () => true,
   async officialPotd() { return fetchGfgPotd(); },
-  // Deliberately no problems() catalogue method: the official daily feed is
-  // not a complete catalogue, and sync-problems must not depend on it.
+  // Keep today's official problem in the shared catalogue as well.
+  async problems() { return [await fetchGfgPotd()]; },
 };
 
 // ---- HackerRank: community-maintained public challenge catalogue ----
