@@ -15,6 +15,13 @@
       "when": 1798399353781,
       "tag": "0001_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798569022000,
+      "tag": "0002_contest_bookmarks",
+      "breakpoints": true
     }
   ]
 }
