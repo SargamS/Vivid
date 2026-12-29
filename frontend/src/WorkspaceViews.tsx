@@ -38,6 +38,7 @@ function mapProblem(p:any,date?:string){
     // Keep the actual POTD calendar day separate from catalogue createdAt.
     // A problem's import date must never make it look like today's POTD.
     potdDay:date,
+    potdKind:p.kind==='official'?'official':p.kind==='vivid_pick'?'vivid_pick':undefined,
     description:problem.description??'Open the platform to view the full problem statement.',
     url:problem.url??'',
     progress:progress?{status:progress.status==='SOLVED'?'Solved':progress.status==='ATTEMPTED'?'Attempted':'Unsolved',note:progress.notes??'',changed:ms(progress.updatedAt)}:undefined,
@@ -193,7 +194,7 @@ export function ProblemView(){
       {mode==='Archive'&&<div className="flex flex-wrap gap-2">{Array.from({length:7},(_,i)=>dayKey(now-86400000*i,w.prefs.timezone)).map(d=><Btn key={d} pressed={d===date} style={d===date?'ink':'secondary'} onClick={()=>change(setDate)(d===date?'':d)}>{d.slice(5)}</Btn>)}</div>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {rows.slice(current*12,current*12+12).map(p=><article key={p.id} className={cx(panel,'flex flex-col gap-3 p-4')}>
-          <div className="flex items-center gap-2.5"><PlatformMark platform={p.platform}/><div className="flex-1 text-sm text-muted">{p.platform}</div><Pill tone={p.difficulty==='Hard'?'pink':p.difficulty==='Medium'?'orange':'green'}>{p.difficulty}</Pill></div>
+          <div className="flex items-center gap-2.5"><PlatformMark platform={p.platform}/><div className="flex-1 text-sm text-muted">{p.platform}</div>{p.potdKind&&<Pill tone={p.potdKind==='official'?'green':'blue'}>{p.potdKind==='official'?'Official POTD':'VIVID Pick'}</Pill>}<Pill tone={p.difficulty==='Hard'?'pink':p.difficulty==='Medium'?'orange':'green'}>{p.difficulty}</Pill></div>
           <h2 className="font-display text-lg font-extrabold">{p.title}</h2>
           <div className="flex flex-wrap gap-1.5">{p.tags.map(t=><Pill key={t}>{t}</Pill>)}</div>
           <p className="text-sm text-muted">{prettyDate(p.date,w.prefs,'day')} · {w.progress[p.id]?.status??'Unsolved'}</p>
