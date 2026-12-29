@@ -240,8 +240,8 @@ export const geeksforgeeks: Adapter = {
   name: 'geeksforgeeks-official-potd', platforms: ['geeksforgeeks'], official: true,
   configured: () => true,
   async officialPotd() { return fetchGfgPotd(); },
-  // Keep today's official problem in the shared catalogue as well.
-  async problems() { return [await fetchGfgPotd()]; },
+  // Deliberately no problems() catalogue method: the official daily feed is
+  // not a complete catalogue, and sync-problems must not depend on it.
 };
 
 // ---- HackerRank: community-maintained public challenge catalogue ----
