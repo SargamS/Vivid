@@ -1,2 +1,1 @@
-ALTER TABLE "events"
-ADD COLUMN IF NOT EXISTS "color" text NOT NULL DEFAULT '#ff773d';
+ALTER TABLE "events" ADD COLUMN "color" text DEFAULT '#ff773d' NOT NULL;
