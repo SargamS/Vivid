@@ -5,6 +5,8 @@ export interface ContestRecord { platform: string; externalId: string; name: str
 export interface ProblemRecord { platform: string; externalId: string; title: string; url: string; difficulty: string | null; rating: number | null; tags: string[] }
 export interface SolveRecord { externalId: string; solved: boolean; at: Date }
 
+export interface DailyProblemRecord { day: string; problem: ProblemRecord }
+
 export interface Adapter {
   name: string;
   platforms: string[];
@@ -12,6 +14,8 @@ export interface Adapter {
   configured(): boolean;
   contests?(platform: string): Promise<ContestRecord[]>;
   problems?(platform?: string): Promise<ProblemRecord[]>;
+  /** Returns the platform's actual official daily problem, when one exists. */
+  dailyProblem?(): Promise<DailyProblemRecord>;
   submissions?(handle: string): Promise<SolveRecord[]>;
 }
 
@@ -99,6 +103,40 @@ type LeetCodeQuestion = {
 export const leetcode: Adapter = {
   name: 'leetcode-public-graphql', platforms: ['leetcode'], official: false,
   configured: () => true,
+  async dailyProblem() {
+    const query = `query questionOfToday {
+      activeDailyCodingChallengeQuestion {
+        date
+        link
+        question { questionFrontendId title titleSlug difficulty topicTags { name } }
+      }
+    }`;
+    const payload = await postJson<{
+      data?: { activeDailyCodingChallengeQuestion?: {
+        date?: string; link?: string;
+        question?: { questionFrontendId?: string; title?: string; titleSlug?: string; difficulty?: string; topicTags?: Array<{ name?: string }> };
+      } };
+      errors?: Array<{ message?: string }>;
+    }>('https://leetcode.com/graphql/', { query, operationName: 'questionOfToday' }, {
+      minGapMs: 1500, headers: { referer: 'https://leetcode.com/problemset/' },
+    });
+    if (payload.errors?.length) throw new Error(`LeetCode daily question: ${payload.errors[0]?.message ?? 'query failed'}`);
+    const daily = payload.data?.activeDailyCodingChallengeQuestion;
+    const q = daily?.question;
+    if (!daily?.date || !q?.titleSlug || !q.title || !q.difficulty) {
+      throw new Error('LeetCode returned an incomplete official daily question');
+    }
+    const slug = q.titleSlug.trim();
+    return {
+      day: daily.date,
+      problem: {
+        platform: 'leetcode', externalId: slug, title: q.title.trim(),
+        url: `https://leetcode.com/problems/${encodeURIComponent(slug)}/`,
+        difficulty: q.difficulty, rating: null,
+        tags: (q.topicTags ?? []).map((t) => String(t.name ?? '').trim()).filter(Boolean),
+      },
+    };
+  },
   async problems() {
     const out: ProblemRecord[] = [];
     const limit = 100;
@@ -234,7 +272,11 @@ export function capabilities(platform: string) {
   };
   return {
     contests: find('contests'), problemCatalogue: find('problems'), solvedSync: find('submissions'),
-    officialPotd: { status: 'manual_only' as const, source: null },
+    officialPotd: (() => {
+      const a = adapters.find((x) => x.platforms.includes(platform) && x.dailyProblem);
+      return a ? { status: a.configured() ? 'automatic' as const : 'needs_configuration' as const, source: a.name, official: true }
+        : { status: 'manual_only' as const, source: null };
+    })(),
     vividPick: find('problems'),
   };
 }
