@@ -293,7 +293,7 @@ function CalendarBoard(){
               :e.type==='reminder'
                 ?'Reminder'
                 :'Event',
-          color:colors[e.type]??'#ff773d',
+          color:e.type==='event'?(e.color??'#ff773d'):(colors[e.type]??'#ff773d'),
           url:e.url??undefined
         })))
       }catch(e){
@@ -417,7 +417,7 @@ export function EventForm({kind,itemId,close}:{kind:string;itemId?:string;close:
       }else{
         const startsAt=new Date(start).toISOString()
         const endsAt=new Date(start+3600000).toISOString()
-        const body={title,startsAt,endsAt,timezone:zone,rrule:rule,color:String(f.get('color')??item?.color??'#ff773d')}
+        const body={title,startsAt,endsAt,timezone:zone,rrule:rule,color:String(f.get('color')??'#ff773d')}
         const saved=item?await api.patch<any>(`/calendar/events/${item.id}`,body):await api.post<any>('/calendar/events',body)
         set(s=>({...s,events:[...s.events.filter(x=>x.id!==item?.id),mapEvent(saved)]}))
       }
