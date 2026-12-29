@@ -1,8 +1,9 @@
-export const platforms = ['Codeforces', 'LeetCode', 'CodeChef', 'AtCoder', 'GeeksforGeeks', 'HackerRank'] as const
+export const platforms = ['Codeforces', 'LeetCode', 'CodeChef', 'AtCoder', 'GeeksforGeeks', 'HackerRank', 'Topcoder', 'Code360'] as const
 export type Platform = typeof platforms[number]
 export const platformURLs: Record<Platform, string> = {
   Codeforces:'https://codeforces.com/contests', LeetCode:'https://leetcode.com/contest/', CodeChef:'https://www.codechef.com/contests',
-  AtCoder:'https://atcoder.jp/contests/', GeeksforGeeks:'https://www.geeksforgeeks.org/events/', HackerRank:'https://www.hackerrank.com/contests'
+  AtCoder:'https://atcoder.jp/contests/', GeeksforGeeks:'https://www.geeksforgeeks.org/events/', HackerRank:'https://www.hackerrank.com/contests',
+  Topcoder:'https://www.topcoder.com/challenges', Code360:'https://www.naukri.com/code360/contests'
 }
 export const categories = ['Cosmos & Neon','Retro & Playful','City & Architecture','Nature & Earth','Minimal & Professional','Abstract & Experimental','Dark & Monochrome','Pastel & Dreamy','Gaming & Cyber','Warm & Cozy']
 export type Contest = {id:string; title:string; platform:Platform; start:number; duration:number; registration:string}
@@ -14,7 +15,7 @@ export type Person = {id:string; name:string; email:string; bio:string; avatar:s
 export type Preferences = {mode:string; theme:string; timezone:string; dateFormat:string; timeFormat:string; channels:string[]; noticeTypes:string[]; quietFrom:string; quietTo:string; reminder:string; handles:Partial<Record<Platform,string>>; platforms:Platform[]; privateProfile:boolean; compact:boolean; extensionTheme:string; extensionByPlatform:Partial<Record<Platform,string>>; extensionDisabled:Platform[]}
 export type Workspace = {
   session:string|null; people:Person[]; contests:Contest[]; problems:Problem[]; themes:Theme[];
-  events:EventItem[]; notices:Notice[]; bookmarks:string[]; favorites:string[];
+  events:EventItem[]; notices:Notice[]; bookmarks:string[]; contestBookmarks:string[]; favorites:string[];
   progress:Record<string,{status:string; note:string; changed:number}>; prefs:Preferences; recent:string[]; logs:string[];
 }
 const hour = 3600000
@@ -99,7 +100,7 @@ function seed():Workspace {
   problems.filter((_,i)=>i>=6 && (i<48 ? i%6<2+(Math.floor(i/6)%3) : (i*17)%23<15)).slice(0,128).forEach(p=>{progress[p.id]={status:'Solved',note:'',changed:p.date}})
   return {
     session:'demo',people:[{id:'demo',name:'Alex Morgan',email:'alex@vivid.example',bio:'Algorithms, espresso, and one more round.',avatar:'',role:'Member',joined:now-120*day,suspended:false},{id:'admin',name:'Jordan Lee',email:'admin@vivid.example',bio:'VIVID workspace administrator.',avatar:'',role:'Admin',joined:now-160*day,suspended:false},{id:'mila',name:'Mila Chen',email:'mila@vivid.example',bio:'',avatar:'',role:'Member',joined:now-2*day,suspended:false}],
-    contests,problems,themes:baseThemes,progress,prefs:defaultPrefs,bookmarks:[],favorites:['t0-0'],recent:[],logs:['Preview workspace initialized'],
+    contests,problems,themes:baseThemes,progress,prefs:defaultPrefs,bookmarks:[],contestBookmarks:[],favorites:['t0-0'],recent:[],logs:['Preview workspace initialized'],
     events:[{id:'e0',title:'Evening practice',start:now+hour*8,kind:'Reminder',category:'Custom',repeat:'Daily',color:'#ff773d',enabled:true}],
     notices:[
       {id:'n0',title:'Your daily problem is ready',body:'A fresh LeetCode challenge is waiting for you.',type:'Daily problem',date:now-hour,read:false,target:'problems'},
