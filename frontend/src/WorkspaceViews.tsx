@@ -1,7 +1,7 @@
 
 import {useEffect,useState,type FormEvent} from 'react'
 import {api} from './api'
-import {dayKey,fromLocal,id,localValue,noticeTypes,platforms,stage,toggle,type EventItem} from './vivid-service'
+import {dayKey,fromLocal,id,localValue,noticeTypes,platforms,stage,type EventItem} from './vivid-service'
 import {Btn,Empty,Field,Head,Pill,PlatformMark,Select,Tabs,TimeLeft,control,cx,panel,prettyDate,useVivid} from './vivid-ui'
 
 const includes=(value:string,query:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
@@ -67,21 +67,37 @@ export function ContestView(){
   useEffect(()=>{
     let live=true
 
-    Promise.all(Array.from({length:10},(_,i)=>api.get<any[]>('/contests',{limit:100,page:i+1})))
-      .then(pages=>{
+    const contestPages=Array.from({length:10},(_,i)=>api.get<any[]>('/contests',{limit:100,page:i+1}))
+    Promise.all([
+      ...contestPages,
+      w.session?api.get<string[]>('/contests/bookmarks').catch(e=>{if(live)toast(apiError(e));return [] as string[]}):Promise.resolve([] as string[])
+    ])
+      .then(results=>{
         if(!live)return
+        const pages=results.slice(0,10) as any[][]
+        const saved=results[10] as string[]
         const rows=pages.flatMap(asArray)
         const unique=[...new Map(rows.map(c=>[c.id,c])).values()]
-        set(s=>({...s,contests:unique.map(mapContest)}))
+        set(s=>({...s,contests:unique.map(mapContest),contestBookmarks:saved}))
       })
       .catch(e=>{
         if(live)toast(apiError(e))
       })
 
     return()=>{live=false}
-  },[])
+  },[w.session])
 
-  const contests=w.contests.filter(c=>(status==='Bookmarks'?w.bookmarks.includes(c.id):stage(c,now)===status)&&(platform==='All platforms'||platform===c.platform)&&includes(c.title,search)&&(!date||dayKey(c.start,w.prefs.timezone)===date)).sort((a,b)=>sort==='Duration'?a.duration-b.duration:sort==='Platform'?a.platform.localeCompare(b.platform):status==='Past'?b.start-a.start:a.start-b.start)
+  const saveContestBookmark=async(c:any)=>{
+    if(!w.session){toast('Sign in to save contest bookmarks to your account.');return}
+    const next=!w.contestBookmarks.includes(c.id)
+    try{
+      await api.put(`/contests/${c.id}/bookmark`,{bookmarked:next})
+      set(s=>({...s,contestBookmarks:next?[...new Set([...s.contestBookmarks,c.id])]:s.contestBookmarks.filter(x=>x!==c.id)}))
+      toast(next?'Contest bookmarked.':'Contest bookmark removed.')
+    }catch(e){toast(apiError(e))}
+  }
+
+  const contests=w.contests.filter(c=>(status==='Bookmarks'?w.contestBookmarks.includes(c.id):stage(c,now)===status)&&(platform==='All platforms'||platform===c.platform)&&includes(c.title,search)&&(!date||dayKey(c.start,w.prefs.timezone)===date)).sort((a,b)=>sort==='Duration'?a.duration-b.duration:sort==='Platform'?a.platform.localeCompare(b.platform):status==='Past'?b.start-a.start:a.start-b.start)
 
   return <><Head tag="01 / Competition" title="Contests" desc="Live contest listings from your connected VIVID backend." action={<Tabs items={['List','Calendar']} value={layout} onChange={setLayout}/>}/>
     <div className="grid gap-4">
@@ -95,28 +111,25 @@ export function ContestView(){
 
       {layout==='List'?<div className="grid gap-3">
         {contests.map(c=>{
-          const content=<div className="flex min-h-32 w-full flex-wrap items-center gap-4 p-5 sm:gap-5 sm:p-6 text-left">
-            <div className="shrink-0 scale-110 sm:scale-125">
-              <PlatformMark platform={c.platform}/>
-            </div>
-            <span className="min-w-[180px] flex-1">
-              <strong className="block text-lg font-extrabold sm:text-xl">{c.title}</strong>
-              <span className="mt-1 block text-sm text-muted sm:text-base">{c.platform} · {prettyDate(c.start,w.prefs)} · {c.duration} min</span>
-              <span className="mt-2 block text-xs font-semibold text-muted">View contest details <span aria-hidden="true">↗</span></span>
-            </span>
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-              <Pill tone={stage(c,now)==='Past'?'orange':stage(c,now)==='Ongoing'?'green':'orange'}>{stage(c,now)==='Past'?'Closed':stage(c,now)==='Ongoing'?'Live':c.registration}</Pill>
-              <strong className="min-w-24 text-sm sm:text-base"><TimeLeft contest={c}/></strong>
-            </div>
-          </div>
-
-          return c.url
-            ?<a key={c.id} href={c.url} target="_blank" rel="noopener noreferrer" className={cx(panel,'block overflow-hidden transition-all hover:-translate-y-0.5 hover:border-brand hover:shadow-md')}>
-              {content}
-            </a>
-            :<button key={c.id} type="button" onClick={()=>open('contest',c.id)} className={cx(panel,'block w-full overflow-hidden text-left transition-all hover:border-brand hover:shadow-md')}>
-              {content}
+          const bookmarked=w.contestBookmarks.includes(c.id)
+          return <article key={c.id} className={cx(panel,'flex flex-wrap items-center gap-4 overflow-hidden p-5 transition-all hover:border-brand hover:shadow-md sm:gap-5 sm:p-6')}>
+            <button type="button" onClick={()=>open('contest',c.id)} className="flex min-w-0 flex-1 flex-wrap items-center gap-4 text-left sm:gap-5">
+              <span className="shrink-0 scale-110 sm:scale-125"><PlatformMark platform={c.platform}/></span>
+              <span className="min-w-[180px] flex-1">
+                <strong className="block text-lg font-extrabold sm:text-xl">{c.title}</strong>
+                <span className="mt-1 block text-sm text-muted sm:text-base">{c.platform} · {prettyDate(c.start,w.prefs)} · {c.duration} min</span>
+                <span className="mt-2 block text-xs font-semibold text-muted">View contest details</span>
+              </span>
+              <span className="flex flex-wrap items-center gap-3 sm:gap-4">
+                <Pill tone={stage(c,now)==='Past'?'orange':stage(c,now)==='Ongoing'?'green':'orange'}>{stage(c,now)==='Past'?'Closed':stage(c,now)==='Ongoing'?'Live':c.registration}</Pill>
+                <strong className="min-w-24 text-sm sm:text-base"><TimeLeft contest={c}/></strong>
+              </span>
             </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Btn icon="bookmark" pressed={bookmarked} onClick={()=>void saveContestBookmark(c)} title={bookmarked?'Remove bookmark':'Bookmark contest'}>{bookmarked?'Saved':'Save'}</Btn>
+              {c.url&&<Btn href={c.url} external after="external">Open contest</Btn>}
+            </div>
+          </article>
         })}
         {!contests.length&&<Empty title="No matching contests" body="Try a different date, search, or platform."/>}
       </div>:<CalendarBoard/>}
@@ -192,6 +205,14 @@ export function ProblemView(){
         {mode!=='Today'&&<input className={control} type="date" aria-label="Problem archive date" value={date} onChange={e=>change(setDate)(e.target.value)}/>}
       </div>
       {mode==='Archive'&&<div className="flex flex-wrap gap-2">{Array.from({length:7},(_,i)=>dayKey(now-86400000*i,w.prefs.timezone)).map(d=><Btn key={d} pressed={d===date} style={d===date?'ink':'secondary'} onClick={()=>change(setDate)(d===date?'':d)}>{d.slice(5)}</Btn>)}</div>}
+      {mode==='Today'&&(platform==='All platforms'||platform==='Code360')&&<article className={cx(panel,'flex flex-wrap items-center gap-4 p-4 sm:p-5')}>
+        <PlatformMark platform="Code360"/>
+        <div className="min-w-0 flex-1">
+          <div className="mb-1 flex flex-wrap items-center gap-2"><strong className="font-display text-lg font-extrabold">Code360 Problem of the Day</strong><Pill tone="green">Official page</Pill></div>
+          <p className="text-sm text-muted">Open Code360's live daily problem page. VIVID links to the official page rather than guessing the problem title or difficulty.</p>
+        </div>
+        <Btn external href="https://www.naukri.com/code360/problem-of-the-day" after="external">Open daily problem</Btn>
+      </article>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {rows.slice(current*12,current*12+12).map(p=><article key={p.id} className={cx(panel,'flex flex-col gap-3 p-4')}>
           <div className="flex items-center gap-2.5"><PlatformMark platform={p.platform}/><div className="flex-1 text-sm text-muted">{p.platform}</div>{p.potdKind&&<Pill tone={p.potdKind==='official'?'green':'blue'}>{p.potdKind==='official'?'Official POTD':'VIVID Pick'}</Pill>}<Pill tone={p.difficulty==='Hard'?'pink':p.difficulty==='Medium'?'orange':'green'}>{p.difficulty}</Pill></div>
@@ -201,7 +222,7 @@ export function ProblemView(){
           <Btn className="mt-auto self-start" after="arrow" href={`#problems/${p.id}`}>View problem</Btn>
         </article>)}
       </div>
-      {!rows.length&&<Empty title={mode==='Today'?'No daily problems yet':'No matching problems'} body={mode==='Today'?'The daily problem feed has not returned a problem for today yet.':'Try changing your filters.'}/>}
+      {!rows.length&&!(mode==='Today'&&platform==='Code360')&&<Empty title={mode==='Today'?'No daily problems yet':'No matching problems'} body={mode==='Today'?'The daily problem feed has not returned a problem for today yet.':'Try changing your filters.'}/>}
       {pages>1&&<div className="flex items-center justify-center gap-3"><Btn icon="left" title="Previous page" disabled={current===0} onClick={()=>setPage(current-1)}/><span className="text-sm">Page {current+1} of {pages}</span><Btn icon="right" title="Next page" disabled={current===pages-1} onClick={()=>setPage(current+1)}/></div>}
     </div>
   </>
@@ -454,9 +475,20 @@ export function Notifications(){
 }
 
 export function ContestDetails({itemId,close}:{itemId:string;close:()=>void}){
-  const {w,set,open}=useVivid()
+  const {w,set,open,toast}=useVivid()
   const c=w.contests.find(x=>x.id===itemId)
   if(!c)return <Empty title="Contest not found"/>
+
+  const bookmarked=w.contestBookmarks.includes(c.id)
+  const toggleContestBookmark=async()=>{
+    if(!w.session){toast('Sign in to save contest bookmarks to your account.');return}
+    const next=!bookmarked
+    try{
+      await api.put(`/contests/${c.id}/bookmark`,{bookmarked:next})
+      set(s=>({...s,contestBookmarks:next?[...new Set([...s.contestBookmarks,c.id])]:s.contestBookmarks.filter(x=>x!==c.id)}))
+      toast(next?'Contest bookmarked.':'Contest bookmark removed.')
+    }catch(e){toast(apiError(e))}
+  }
 
   return <div className="grid gap-4">
     <div className="flex items-center gap-3"><PlatformMark platform={c.platform}/><div><strong>{c.title}</strong><p className="text-sm text-muted">{c.platform} · {c.duration} min</p></div></div>
@@ -468,7 +500,7 @@ export function ContestDetails({itemId,close}:{itemId:string;close:()=>void}){
         :<span className="self-center text-sm text-muted">Exact contest URL unavailable.</span>}
       <Btn icon="calendar" onClick={()=>open('calendar-add',c.id)}>Add to calendar</Btn>
       <Btn icon="bell" onClick={()=>open('reminder',c.id)}>Set reminder</Btn>
-      <Btn icon="bookmark" pressed={w.bookmarks.includes(c.id)} onClick={()=>set(s=>({...s,bookmarks:toggle(s.bookmarks,c.id)}))}>{w.bookmarks.includes(c.id)?'Bookmarked':'Bookmark'}</Btn>
+      <Btn icon="bookmark" pressed={bookmarked} onClick={()=>void toggleContestBookmark()}>{bookmarked?'Bookmarked':'Bookmark'}</Btn>
       <Btn style="ghost" onClick={close}>Done</Btn>
     </div>
   </div>
