@@ -119,6 +119,16 @@ export const contests = pgTable('contests', {
   index('contests_ends_idx').on(t.endsAt),
 ]);
 
+/** Per-account saved contests; independent of the browser's local workspace cache. */
+export const contestBookmarks = pgTable('contest_bookmarks', {
+  userId: userRef(),
+  contestId: uuid('contest_id').notNull().references(() => contests.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.contestId] }),
+  index('contest_bookmarks_user_idx').on(t.userId, t.createdAt),
+]);
+
 export const problems = pgTable('problems', {
   id: id(),
   platform: platformRef(),
