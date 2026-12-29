@@ -29,7 +29,7 @@ export async function calendarItems(userId: string, from: Date, to: Date) {
   const day = (d: Date) => DateTime.fromJSDate(d, { zone: pref.timezone }).toISODate()!;
   const potds = await potdRows(between(potd.day, day(from), day(to)), 400);
 
-  type Item = { type: 'contest' | 'potd' | 'event' | 'reminder'; id: string; title: string; start: Date; end: Date; allDay: boolean; url: string | null; platform?: string };
+  type Item = { type: 'contest' | 'potd' | 'event' | 'reminder'; id: string; title: string; start: Date; end: Date; allDay: boolean; url: string | null; platform?: string; color?: string };
   const items: Item[] = [];
   for (const c of contestRows) {
     if (pref.contestPlatforms.length && !pref.contestPlatforms.includes(c.platform)) continue;
@@ -43,7 +43,7 @@ export async function calendarItems(userId: string, from: Date, to: Date) {
     const length = e.endsAt.getTime() - e.startsAt.getTime();
     for (const start of occurrences(e.startsAt, e.rrule, e.timezone, new Date(from.getTime() - length), to)) {
       const end = new Date(start.getTime() + length);
-      if (end >= from) items.push({ type: 'event', id: e.id, title: e.title, start, end, allDay: e.allDay, url: e.url });
+      if (end >= from) items.push({ type: 'event', id: e.id, title: e.title, start, end, allDay: e.allDay, url: e.url, color: e.color });
     }
   }
   for (const r of reminderRows) {
@@ -80,6 +80,7 @@ const eventBody = z.strictObject({
   title: z.string().trim().min(1).max(200), description: z.string().max(5000).nullable().optional(),
   url: z.url({ protocol: /^https?$/ }).max(500).nullable().optional(),
   startsAt: z.coerce.date(), endsAt: z.coerce.date(), allDay: z.boolean().optional(), timezone: timezone.optional(), rrule,
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 });
 
 route({
