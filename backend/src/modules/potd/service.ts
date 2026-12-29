@@ -41,9 +41,6 @@ export async function pickDaily(now = new Date()) {
       }
     }
 
-    // CodeChef is intentionally official-only: do not create a VIVID pick
-    // when no verifiable platform-wide official daily feed is available.
-    if (slug === 'codechef') continue;
     if (capabilities(slug).vividPick.source === null) continue;
     const [existing] = await db.select().from(potd).where(and(eq(potd.platform, slug), eq(potd.day, day)));
     if (existing) continue;
@@ -55,7 +52,7 @@ export async function pickDaily(now = new Date()) {
       : slug === 'hackerrank'
         ? sql`(${problems.difficulty} IS NULL OR ${problems.difficulty} IN ('Easy', 'Medium'))`
         : slug === 'codechef'
-          ? sql`(${problems.difficulty} IN ('Easy', 'Medium') OR (${problems.rating} >= 800 AND ${problems.rating} <= 1600))`
+          ? sql`(${problems.difficulty} IS NULL OR ${problems.difficulty} IN ('Easy', 'Medium') OR (${problems.rating} >= 800 AND ${problems.rating} <= 1600))`
           : inArray(problems.difficulty, ['Easy', 'Medium']);
     const [p] = await db.select({ id: problems.id }).from(problems).where(and(
       eq(problems.platform, slug), isNull(problems.ownerId), eligibility,
