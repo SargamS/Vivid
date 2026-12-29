@@ -79,8 +79,7 @@ const rrule = z.string().max(200).transform(validateRRule).nullable().optional()
 const eventBody = z.strictObject({
   title: z.string().trim().min(1).max(200), description: z.string().max(5000).nullable().optional(),
   url: z.url({ protocol: /^https?$/ }).max(500).nullable().optional(),
-  startsAt: z.coerce.date(), endsAt: z.coerce.date(), allDay: z.boolean().optional(), timezone: timezone.optional(), rrule,
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  startsAt: z.coerce.date(), endsAt: z.coerce.date(), allDay: z.boolean().optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), timezone: timezone.optional(), rrule,
 });
 
 route({
