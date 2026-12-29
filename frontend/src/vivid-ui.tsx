@@ -75,6 +75,7 @@ export function PlatformMark({platform}:{platform:Platform}) {
   return (
     <span
       aria-label={String(platform)}
+      title={String(platform)}
       className={cx(
         'grid size-9 shrink-0 place-items-center rounded-[9px]',
         backgrounds[key] ?? 'bg-paper'
@@ -91,19 +92,19 @@ export function PlatformMark({platform}:{platform:Platform}) {
           src="https://img.atcoder.jp/assets/atcoder.png"
           alt="AtCoder"
           className="size-7 object-contain"
-          onError={e => {
-            e.currentTarget.style.display = 'none'
-          }}
+          onError={e => { e.currentTarget.style.display = 'none' }}
         />
+      ) : key === 'code360' ? (
+        <span className="flex items-center justify-center text-[13px] font-black tracking-tight text-[#13834b]">
+          360
+        </span>
       ) : logos[key] ? (
         <img
           src={logos[key]}
           alt={String(platform)}
           loading="lazy"
           className="size-6 object-contain"
-          onError={e => {
-            e.currentTarget.style.display = 'none'
-          }}
+          onError={e => { e.currentTarget.style.display = 'none' }}
         />
       ) : (
         <span className="text-xs font-extrabold">
