@@ -51,12 +51,12 @@ export const prettyDate=(time:number,prefs:Preferences,format:'full'|'day'|'time
 }
 
 export function PlatformMark({platform}:{platform:Platform}) {
-  const rawKey = String(platform).toLowerCase().replace(/[^a-z]/g,'')
+  const raw = String(platform).toLowerCase().replace(/[^a-z0-9]/g,'')
 
-  // Treat the old Coding Ninjas name and Code360 as the same platform.
-  const key = ['codingninjas','codingninja','code360'].includes(rawKey)
-    ? 'code360'
-    : rawKey
+  const key =
+    ['code360','codingninja','codingninjas','naukricode360'].includes(raw)
+      ? 'code360'
+      : raw
 
   const backgrounds:Record<string,string> = {
     codeforces:'bg-[#e9eeff]',
@@ -73,9 +73,7 @@ export function PlatformMark({platform}:{platform:Platform}) {
     leetcode:'https://cdn.simpleicons.org/leetcode/FFA116',
     codechef:'https://cdn.simpleicons.org/codechef/5B4638',
     geeksforgeeks:'https://cdn.simpleicons.org/geeksforgeeks/2F8D46',
-    hackerrank:'https://cdn.simpleicons.org/hackerrank/2EC866',
-    topcoder:'https://cdn.simpleicons.org/topcoder/29A7DF',
-    code360:'https://cdn.simpleicons.org/codingninjas/DD6620'
+    hackerrank:'https://cdn.simpleicons.org/hackerrank/2EC866'
   }
 
   return (
@@ -83,12 +81,54 @@ export function PlatformMark({platform}:{platform:Platform}) {
       aria-label={String(platform)}
       title={String(platform)}
       className={cx(
-        'grid size-9 shrink-0 place-items-center rounded-[9px]',
+        'grid size-9 shrink-0 place-items-center overflow-hidden rounded-[9px]',
         backgrounds[key] ?? 'bg-paper'
       )}
     >
-      {key === 'codeforces' ? (
-        <svg width="25" height="25" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      {key === 'code360' ? (
+        <svg
+          viewBox="0 0 40 40"
+          className="size-8"
+          role="img"
+          aria-label="Code360 logo"
+        >
+          <rect width="40" height="40" rx="9" fill="#FFF0E5"/>
+          <path
+            d="M23.8 8.5a12.5 12.5 0 1 0 0 23"
+            fill="none"
+            stroke="#E66B2E"
+            strokeWidth="5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M25 13.5h6.5v6.2H25a3.1 3.1 0 1 0 0 6.2h6.5"
+            fill="none"
+            stroke="#E66B2E"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : key === 'topcoder' ? (
+        <svg
+          viewBox="0 0 40 40"
+          className="size-8"
+          role="img"
+          aria-label="Topcoder logo"
+        >
+          <rect width="40" height="40" rx="9" fill="#E8EDFF"/>
+          <path
+            d="M8 10h24v5H22v17h-5V15H8z"
+            fill="#168BCB"
+          />
+          <path
+            d="M25 23h7v9h-7z"
+            fill="#168BCB"
+            opacity=".75"
+          />
+        </svg>
+      ) : key === 'codeforces' ? (
+        <svg width="25" height="25" viewBox="0 0 32 32" fill="none" aria-label="Codeforces logo">
           <rect x="3" y="13" width="6" height="16" rx="1.5" fill="#F5A623"/>
           <rect x="13" y="4" width="6" height="25" rx="1.5" fill="#2878D0"/>
           <rect x="23" y="9" width="6" height="20" rx="1.5" fill="#E34B4B"/>
@@ -103,24 +143,16 @@ export function PlatformMark({platform}:{platform:Platform}) {
       ) : logos[key] ? (
         <img
           src={logos[key]}
-          alt={key === 'code360' ? 'Code360' : String(platform)}
+          alt={String(platform)}
           loading="lazy"
           className="size-6 object-contain"
           onError={e => {
             e.currentTarget.style.display = 'none'
-            const fallback = e.currentTarget.nextElementSibling as HTMLElement | null
-            if (fallback) fallback.hidden = false
           }}
         />
       ) : (
         <span className="text-xs font-extrabold">
           {String(platform).slice(0,2).toUpperCase()}
-        </span>
-      )}
-
-      {logos[key] && (
-        <span hidden className="text-xs font-extrabold">
-          {key === 'code360' ? '360' : String(platform).slice(0,2).toUpperCase()}
         </span>
       )}
     </span>
