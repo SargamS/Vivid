@@ -88,7 +88,7 @@ const luminance=(hex:string)=>{
 }
 
 export default function App() {
-  const [w,set]=useState<Workspace>(()=>({...previewRepository.load(),session:null}))
+  const [w,set]=useState<Workspace>(()=>({...previewRepository.load(),session:null,contestBookmarks:[]}))
   const [authLoading,setAuthLoading]=useState(true)
   const [route,setRoute]=useState(routeOf)
   const [now,setNow]=useState(Date.now())
