@@ -204,49 +204,39 @@ export function ProblemView(){
         {mode!=='Today'&&<input className={control} type="date" aria-label="Problem archive date" value={date} onChange={e=>change(setDate)(e.target.value)}/>}
       </div>
       {mode==='Archive'&&<div className="flex flex-wrap gap-2">{Array.from({length:7},(_,i)=>dayKey(now-86400000*i,w.prefs.timezone)).map(d=><Btn key={d} pressed={d===date} style={d===date?'ink':'secondary'} onClick={()=>change(setDate)(d===date?'':d)}>{d.slice(5)}</Btn>)}</div>}
-      {mode==='Today'&&(platform==='All platforms'||platform==='Code360')&&(
-        <section className="grid gap-3">
-          <div className="flex items-center gap-3">
-            <PlatformMark platform="Code360"/>
-            <div>
-              <h2 className="font-display text-xl font-extrabold">Code360</h2>
-              <p className="text-sm text-muted">Problem of the Day</p>
-            </div>
-          </div>
-
-          <article className={cx(panel,'flex flex-wrap items-center gap-4 p-4 sm:p-5')}>
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex flex-wrap items-center gap-2">
-                <strong className="font-display text-lg font-extrabold">
-                  Code360 Problem of the Day
-                </strong>
-                <Pill tone="blue">Direct site</Pill>
-              </div>
-              <p className="text-sm text-muted">
-                Open the daily problem directly on the Code360 website.
-              </p>
-            </div>
-
-            <Btn
-              external
-              href="https://www.naukri.com/code360/problem-of-the-day"
-              after="external"
-            >
-              Open on Code360
-            </Btn>
-          </article>
-        </section>
-      )}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {rows.slice(current*12,current*12+12).map(p=><article key={p.id} className={cx(panel,'flex flex-col gap-3 p-4')}>
-          <div className="flex items-center gap-2.5"><PlatformMark platform={p.platform}/><div className="flex-1 text-sm text-muted">{p.platform}</div>{p.potdKind&&<Pill tone={p.potdKind==='official'?'green':'blue'}>{p.potdKind==='official'?'Official POTD':'VIVID Pick'}</Pill>}<Pill tone={p.difficulty==='Hard'?'pink':p.difficulty==='Medium'?'orange':'green'}>{p.difficulty}</Pill></div>
+          <div className="flex items-center gap-2.5">
+            <PlatformMark platform={p.platform}/>
+            <div className="flex-1 text-sm text-muted">{p.platform}</div>
+            {p.potdKind&&<Pill tone={p.potdKind==='official'?'green':'blue'}>{p.potdKind==='official'?'Official POTD':'VIVID Pick'}</Pill>}
+            <Pill tone={p.difficulty==='Hard'?'pink':p.difficulty==='Medium'?'orange':'green'}>{p.difficulty}</Pill>
+          </div>
           <h2 className="font-display text-lg font-extrabold">{p.title}</h2>
           <div className="flex flex-wrap gap-1.5">{p.tags.map(t=><Pill key={t}>{t}</Pill>)}</div>
           <p className="text-sm text-muted">{prettyDate(p.date,w.prefs,'day')} · {w.progress[p.id]?.status??'Unsolved'}</p>
           <Btn className="mt-auto self-start" after="arrow" href={`#problems/${p.id}`}>View problem</Btn>
         </article>)}
+
+        {mode==='Today'&&(platform==='All platforms'||platform==='Code360')&&(
+          <article className={cx(panel,'flex flex-col gap-3 p-4')}>
+            <div className="flex items-center gap-2.5">
+              <PlatformMark platform="Code360"/>
+              <div className="flex-1 text-sm text-muted">Code360</div>
+              <Pill tone="green">Official page</Pill>
+            </div>
+            <h2 className="font-display text-lg font-extrabold">Problem of the Day</h2>
+            <div className="flex flex-wrap gap-1.5">
+              <Pill tone="blue">Direct site</Pill>
+            </div>
+            <p className="text-sm text-muted">Solve today's problem directly on Code360.</p>
+            <Btn className="mt-auto self-start" external href="https://www.naukri.com/code360/problem-of-the-day" after="external">
+              Open on Code360
+            </Btn>
+          </article>
+        )}
       </div>
-      {!rows.length&&!(mode==='Today'&&platform==='Code360')&&<Empty title={mode==='Today'?'No daily problems yet':'No matching problems'} body={mode==='Today'?'The daily problem feed has not returned a problem for today yet.':'Try changing your filters.'}/>}
+      {!rows.length&&!(mode==='Today'&&(platform==='Code360'||platform==='All platforms'))&&<Empty title={mode==='Today'?'No daily problems yet':'No matching problems'} body={mode==='Today'?'The daily problem feed has not returned a problem for today yet.':'Try changing your filters.'}/>}
       {pages>1&&<div className="flex items-center justify-center gap-3"><Btn icon="left" title="Previous page" disabled={current===0} onClick={()=>setPage(current-1)}/><span className="text-sm">Page {current+1} of {pages}</span><Btn icon="right" title="Next page" disabled={current===pages-1} onClick={()=>setPage(current+1)}/></div>}
     </div>
   </>
