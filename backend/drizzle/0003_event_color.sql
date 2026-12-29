@@ -1,0 +1,2 @@
+ALTER TABLE "events"
+ADD COLUMN IF NOT EXISTS "color" text NOT NULL DEFAULT '#ff773d';
