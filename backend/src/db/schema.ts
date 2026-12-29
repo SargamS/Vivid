@@ -193,6 +193,7 @@ export const events = pgTable('events', {
   allDay: boolean('all_day').notNull().default(false),
   timezone: text('timezone').notNull(),
   rrule: text('rrule'),
+  color: text('color').notNull().default('#ff773d'),
   importUid: text('import_uid'),
   createdAt: createdAt(), updatedAt: updatedAt(),
 }, (t) => [index('events_user_idx').on(t.userId, t.startsAt), uniqueIndex('events_import_uq').on(t.userId, t.importUid)]);
