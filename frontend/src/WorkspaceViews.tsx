@@ -52,7 +52,7 @@ function mapNotice(n:any){
 }
 
 function mapEvent(e:any):EventItem{
-  return {id:e.id,title:e.title,start:ms(e.startsAt),kind:'Event',category:'Custom',repeat:repeatLabel(e.rrule),color:'#ff773d',enabled:true}
+  return {id:e.id,title:e.title,start:ms(e.startsAt),kind:'Event',category:'Custom',repeat:repeatLabel(e.rrule),color:e.color??'#ff773d',enabled:true}
 }
 
 function mapReminder(r:any):EventItem{
@@ -417,7 +417,7 @@ export function EventForm({kind,itemId,close}:{kind:string;itemId?:string;close:
       }else{
         const startsAt=new Date(start).toISOString()
         const endsAt=new Date(start+3600000).toISOString()
-        const body={title,startsAt,endsAt,timezone:zone,rrule:rule}
+        const body={title,startsAt,endsAt,timezone:zone,rrule:rule,color:String(f.get('color')??item?.color??'#ff773d')}
         const saved=item?await api.patch<any>(`/calendar/events/${item.id}`,body):await api.post<any>('/calendar/events',body)
         set(s=>({...s,events:[...s.events.filter(x=>x.id!==item?.id),mapEvent(saved)]}))
       }
