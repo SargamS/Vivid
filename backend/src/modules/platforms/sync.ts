@@ -67,7 +67,13 @@ export const syncContests = () => forEachSource('contests', async (a, platform) 
   return n;
 });
 
-export const syncProblems = () => forEachSource('problems', async (a) => upsertProblems(await a.problems!(), a.name));
+export const syncProblems = () => forEachSource('problems', async (a, platform) => {
+  const records = await a.problems!(platform);
+  // Never allow a faulty adapter to write records under another platform.
+  const scoped = records.filter((r) => r.platform === platform);
+  if (!scoped.length) throw new Error(`${a.name} returned no valid ${platform} problems`);
+  return upsertProblems(scoped, a.name);
+});
 
 export async function applySolves(userId: string, platform: string, solves: SolveRecord[]) {
   const best = new Map<string, SolveRecord>();
