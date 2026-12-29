@@ -1,4 +1,3 @@
-
 import {useEffect,useState,type FormEvent} from 'react'
 import {api} from './api'
 import {dayKey,fromLocal,id,localValue,noticeTypes,platforms,stage,type EventItem} from './vivid-service'
@@ -205,14 +204,39 @@ export function ProblemView(){
         {mode!=='Today'&&<input className={control} type="date" aria-label="Problem archive date" value={date} onChange={e=>change(setDate)(e.target.value)}/>}
       </div>
       {mode==='Archive'&&<div className="flex flex-wrap gap-2">{Array.from({length:7},(_,i)=>dayKey(now-86400000*i,w.prefs.timezone)).map(d=><Btn key={d} pressed={d===date} style={d===date?'ink':'secondary'} onClick={()=>change(setDate)(d===date?'':d)}>{d.slice(5)}</Btn>)}</div>}
-      {mode==='Today'&&(platform==='All platforms'||platform==='Code360')&&<article className={cx(panel,'flex flex-wrap items-center gap-4 p-4 sm:p-5')}>
-        <PlatformMark platform="Code360"/>
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-2"><strong className="font-display text-lg font-extrabold">Code360 Problem of the Day</strong><Pill tone="green">Official page</Pill></div>
-          <p className="text-sm text-muted">Open Code360's live daily problem page. VIVID links to the official page rather than guessing the problem title or difficulty.</p>
-        </div>
-        <Btn external href="https://www.naukri.com/code360/problem-of-the-day" after="external">Open daily problem</Btn>
-      </article>}
+      {mode==='Today'&&(platform==='All platforms'||platform==='Code360')&&(
+        <section className="grid gap-3">
+          <div className="flex items-center gap-3">
+            <PlatformMark platform="Code360"/>
+            <div>
+              <h2 className="font-display text-xl font-extrabold">Code360</h2>
+              <p className="text-sm text-muted">Problem of the Day</p>
+            </div>
+          </div>
+
+          <article className={cx(panel,'flex flex-wrap items-center gap-4 p-4 sm:p-5')}>
+            <div className="min-w-0 flex-1">
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <strong className="font-display text-lg font-extrabold">
+                  Code360 Problem of the Day
+                </strong>
+                <Pill tone="blue">Direct site</Pill>
+              </div>
+              <p className="text-sm text-muted">
+                Open the daily problem directly on the Code360 website.
+              </p>
+            </div>
+
+            <Btn
+              external
+              href="https://www.naukri.com/code360/problem-of-the-day"
+              after="external"
+            >
+              Open on Code360
+            </Btn>
+          </article>
+        </section>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {rows.slice(current*12,current*12+12).map(p=><article key={p.id} className={cx(panel,'flex flex-col gap-3 p-4')}>
           <div className="flex items-center gap-2.5"><PlatformMark platform={p.platform}/><div className="flex-1 text-sm text-muted">{p.platform}</div>{p.potdKind&&<Pill tone={p.potdKind==='official'?'green':'blue'}>{p.potdKind==='official'?'Official POTD':'VIVID Pick'}</Pill>}<Pill tone={p.difficulty==='Hard'?'pink':p.difficulty==='Medium'?'orange':'green'}>{p.difficulty}</Pill></div>
