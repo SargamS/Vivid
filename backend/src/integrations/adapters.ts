@@ -58,6 +58,7 @@ export const codeforces: Adapter = {
 const CLIST_HOSTS: Record<string, string> = {
   leetcode: 'leetcode.com', codechef: 'codechef.com', atcoder: 'atcoder.jp',
   geeksforgeeks: 'geeksforgeeks.org', hackerrank: 'hackerrank.com',
+  topcoder: 'topcoder.com', code360: 'naukri.com/code360',
 };
 const utc = (s: string) => new Date(/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);
 /** CLIST has emitted CodeChef links without the slash after the host. */
@@ -77,6 +78,35 @@ export const clist: Adapter = {
 };
 
 
+
+
+// ---- Topcoder: CLIST-indexed public SRM/archive problem catalogue ----
+// Topcoder SRM problems use class/method signatures rather than standard
+// input/output. VIVID links to the original statement; it does not claim these
+// can be run in VIVID's standard-I/O editor.
+export const topcoderArchive: Adapter = {
+  name: 'clist-topcoder-problem-archive', platforms: ['topcoder'], official: false,
+  configured: () => !!(config.CLIST_USERNAME && config.CLIST_API_KEY),
+  async problems() {
+    const q = new URLSearchParams({ resource__regex: 'topcoder\\.com$', limit: '100', order_by: '-rating' });
+    const payload = await getJson<{ objects?: Array<{ id?: number; name?: string; url?: string; rating?: number | null }> }>(
+      `https://clist.by/api/v4/problem/?${q}`,
+      { minGapMs: 6500, headers: { authorization: `ApiKey ${config.CLIST_USERNAME}:${config.CLIST_API_KEY}` } });
+    if (!Array.isArray(payload.objects)) throw new Error('CLIST Topcoder problem response had an unexpected format');
+    const rows: ProblemRecord[] = [];
+    for (const p of payload.objects) {
+      const title = String(p.name ?? '').trim();
+      const url = String(p.url ?? '').trim();
+      const id = String(p.id ?? '').trim();
+      if (!title || !id || !/^https:\/\/(?:[a-z0-9-]+\.)*topcoder\.com\//i.test(url)) continue;
+      const parsed = p.rating === null || p.rating === undefined || p.rating === '' ? NaN : Number(p.rating);
+      const rating = Number.isFinite(parsed) ? Math.round(parsed) : null;
+      rows.push({ platform: 'topcoder', externalId: id, title, url, rating, difficulty: difficultyOf(rating), tags: [] });
+    }
+    if (!rows.length) throw new Error('CLIST returned no usable Topcoder archive problems');
+    return rows;
+  },
+};
 
 // ---- LeetCode: public, undocumented GraphQL problem catalogue ----
 // This endpoint is not a supported public API. Keep requests anonymous, small,
@@ -294,7 +324,7 @@ export const atcoderProblems: Adapter = {
   },
 };
 
-export const adapters: Adapter[] = [codeforces, clist, atcoderProblems, leetcode, codechef, geeksforgeeks, hackerrank];
+export const adapters: Adapter[] = [codeforces, clist, topcoderArchive, atcoderProblems, leetcode, codechef, geeksforgeeks, hackerrank];
 
 export const PLATFORMS = [
   { slug: 'codeforces', name: 'Codeforces', url: 'https://codeforces.com', hosts: ['codeforces.com'] },
@@ -303,6 +333,8 @@ export const PLATFORMS = [
   { slug: 'atcoder', name: 'AtCoder', url: 'https://atcoder.jp', hosts: ['atcoder.jp'] },
   { slug: 'geeksforgeeks', name: 'GeeksforGeeks', url: 'https://www.geeksforgeeks.org', hosts: ['geeksforgeeks.org'] },
   { slug: 'hackerrank', name: 'HackerRank', url: 'https://www.hackerrank.com', hosts: ['hackerrank.com'] },
+  { slug: 'topcoder', name: 'Topcoder', url: 'https://www.topcoder.com', hosts: ['topcoder.com'] },
+  { slug: 'code360', name: 'Coding Ninjas / Code360', url: 'https://www.naukri.com/code360', hosts: ['naukri.com', 'codingninjas.com'] },
 ];
 
 export const hostAllowed = (url: string, hosts: string[]) => {
