@@ -5,8 +5,6 @@ export interface ContestRecord { platform: string; externalId: string; name: str
 export interface ProblemRecord { platform: string; externalId: string; title: string; url: string; difficulty: string | null; rating: number | null; tags: string[] }
 export interface SolveRecord { externalId: string; solved: boolean; at: Date }
 
-export interface DailyProblemRecord { day: string; problem: ProblemRecord }
-
 export interface Adapter {
   name: string;
   platforms: string[];
@@ -14,8 +12,7 @@ export interface Adapter {
   configured(): boolean;
   contests?(platform: string): Promise<ContestRecord[]>;
   problems?(platform?: string): Promise<ProblemRecord[]>;
-  /** Returns the platform's actual official daily problem, when one exists. */
-  dailyProblem?(): Promise<DailyProblemRecord>;
+  officialPotd?(): Promise<ProblemRecord | null>;
   submissions?(handle: string): Promise<SolveRecord[]>;
 }
 
@@ -103,39 +100,18 @@ type LeetCodeQuestion = {
 export const leetcode: Adapter = {
   name: 'leetcode-public-graphql', platforms: ['leetcode'], official: false,
   configured: () => true,
-  async dailyProblem() {
-    const query = `query questionOfToday {
-      activeDailyCodingChallengeQuestion {
-        date
-        link
-        question { questionFrontendId title titleSlug difficulty topicTags { name } }
-      }
-    }`;
-    const payload = await postJson<{
-      data?: { activeDailyCodingChallengeQuestion?: {
-        date?: string; link?: string;
-        question?: { questionFrontendId?: string; title?: string; titleSlug?: string; difficulty?: string; topicTags?: Array<{ name?: string }> };
-      } };
-      errors?: Array<{ message?: string }>;
-    }>('https://leetcode.com/graphql/', { query, operationName: 'questionOfToday' }, {
-      minGapMs: 1500, headers: { referer: 'https://leetcode.com/problemset/' },
-    });
+  async officialPotd() {
+    const payload = await postJson<{ data?: { activeDailyCodingChallengeQuestion?: { date?: string; link?: string; question?: { questionFrontendId?: string; title?: string; titleSlug?: string; difficulty?: string; topicTags?: Array<{ name?: string }> } } }; errors?: Array<{ message?: string }> }>(
+      'https://leetcode.com/graphql/',
+      { query: 'query questionOfToday { activeDailyCodingChallengeQuestion { date link question { questionFrontendId title titleSlug difficulty topicTags { name } } } }' },
+      { minGapMs: 1500, headers: { referer: 'https://leetcode.com/problemset/' } },
+    );
     if (payload.errors?.length) throw new Error(`LeetCode daily question: ${payload.errors[0]?.message ?? 'query failed'}`);
     const daily = payload.data?.activeDailyCodingChallengeQuestion;
     const q = daily?.question;
-    if (!daily?.date || !q?.titleSlug || !q.title || !q.difficulty) {
-      throw new Error('LeetCode returned an incomplete official daily question');
-    }
-    const slug = q.titleSlug.trim();
-    return {
-      day: daily.date,
-      problem: {
-        platform: 'leetcode', externalId: slug, title: q.title.trim(),
-        url: `https://leetcode.com/problems/${encodeURIComponent(slug)}/`,
-        difficulty: q.difficulty, rating: null,
-        tags: (q.topicTags ?? []).map((t) => String(t.name ?? '').trim()).filter(Boolean),
-      },
-    };
+    if (!q?.titleSlug || !q.title || !q.questionFrontendId) throw new Error('LeetCode daily-question response was incomplete');
+    const difficulty = ['Easy', 'Medium', 'Hard'].includes(String(q.difficulty)) ? String(q.difficulty) : null;
+    return { platform: 'leetcode', externalId: q.titleSlug, title: q.title, url: daily?.link?.startsWith('https://leetcode.com/') ? daily.link : `https://leetcode.com/problems/${encodeURIComponent(q.titleSlug)}/`, difficulty, rating: null, tags: (q.topicTags ?? []).map((t) => String(t.name ?? '').trim()).filter(Boolean) };
   },
   async problems() {
     const out: ProblemRecord[] = [];
@@ -224,6 +200,72 @@ export const codechef: Adapter = {
   },
 };
 
+// ---- GeeksforGeeks: official daily problem endpoint ----
+// This endpoint is date-bound and can return 452 when no problem is scheduled.
+// In that case we fail closed rather than relabel a random problem as official.
+function findGfgProblem(value: unknown, depth = 0): Record<string, unknown> | null {
+  if (depth > 7 || !value || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (const item of value) { const found = findGfgProblem(item, depth + 1); if (found) return found; }
+    return null;
+  }
+  const obj = value as Record<string, unknown>;
+  const title = obj.problem_name ?? obj.title ?? obj.name ?? obj.problemName;
+  const url = obj.problem_url ?? obj.url ?? obj.link ?? obj.problemUrl;
+  const slug = obj.slug ?? obj.problem_slug ?? obj.problemSlug;
+  if (typeof title === 'string' && title.trim() && (typeof url === 'string' || typeof slug === 'string')) return obj;
+  for (const child of Object.values(obj)) { const found = findGfgProblem(child, depth + 1); if (found) return found; }
+  return null;
+}
+
+async function fetchGfgPotd(): Promise<ProblemRecord> {
+  const payload = await getJson<unknown>('https://www.geeksforgeeks.org/api/vr/problems-of-day/problem/today/', { minGapMs: 2500, headers: { referer: 'https://www.geeksforgeeks.org/problem-of-the-day/' } });
+  const row = findGfgProblem(payload);
+  if (!row) throw new Error('GeeksforGeeks POTD response did not contain a recognisable problem');
+  const title = String(row.problem_name ?? row.title ?? row.name ?? row.problemName ?? '').trim();
+  const rawUrl = String(row.problem_url ?? row.url ?? row.link ?? row.problemUrl ?? '').trim();
+  const slug = String(row.slug ?? row.problem_slug ?? row.problemSlug ?? '').trim();
+  const id = String(row.problem_id ?? row.id ?? row.problemId ?? slug).trim();
+  const url = rawUrl.startsWith('https://www.geeksforgeeks.org/') ? rawUrl
+    : rawUrl.startsWith('/') ? `https://www.geeksforgeeks.org${rawUrl}`
+      : slug ? `https://www.geeksforgeeks.org/problems/${encodeURIComponent(slug)}/` : '';
+  if (!title || !id || !url) throw new Error('GeeksforGeeks POTD fields were incomplete');
+  const rawDifficulty = String(row.difficulty ?? '').trim().toLowerCase();
+  const difficulty = rawDifficulty === 'basic' || rawDifficulty === 'easy' ? 'Easy'
+    : rawDifficulty === 'medium' ? 'Medium' : rawDifficulty === 'hard' ? 'Hard' : null;
+  return { platform: 'geeksforgeeks', externalId: id, title, url, difficulty, rating: null, tags: Array.isArray(row.tags) ? row.tags.map(String) : [] };
+}
+
+export const geeksforgeeks: Adapter = {
+  name: 'geeksforgeeks-official-potd', platforms: ['geeksforgeeks'], official: true,
+  configured: () => true,
+  async officialPotd() { return fetchGfgPotd(); },
+  // Keep today's official problem in the shared catalogue as well.
+  async problems() { return [await fetchGfgPotd()]; },
+};
+
+// ---- HackerRank: community-maintained public challenge catalogue ----
+// The catalogue contains titles/slugs but no trustworthy difficulty labels.
+// Unknown difficulty remains null; VIVID may still select from this catalogue.
+export const hackerrank: Adapter = {
+  name: 'hackerrank-community-catalogue', platforms: ['hackerrank'], official: false,
+  configured: () => true,
+  async problems() {
+    const payload = await getJson<{ tracks?: Array<{ title?: string; name?: string; chapters?: Array<{ title?: string; name?: string; challenges?: Array<{ title?: string; name?: string }> }> }> }>(
+      'https://raw.githubusercontent.com/yznpku/HackerRank/master/challenges.json', { minGapMs: 3000 });
+    if (!Array.isArray(payload.tracks)) throw new Error('HackerRank challenge catalogue has an unexpected format');
+    const out: ProblemRecord[] = [];
+    for (const track of payload.tracks) for (const chapter of track.chapters ?? []) for (const challenge of chapter.challenges ?? []) {
+      const title = String(challenge.title ?? '').trim();
+      const slug = String(challenge.name ?? '').trim();
+      if (!title || !slug || !/^[a-z0-9-]+$/i.test(slug)) continue;
+      out.push({ platform: 'hackerrank', externalId: slug, title, url: `https://www.hackerrank.com/challenges/${encodeURIComponent(slug)}/problem`, difficulty: null, rating: null, tags: [String(track.title ?? track.name ?? '').trim(), String(chapter.title ?? chapter.name ?? '').trim()].filter(Boolean) });
+    }
+    if (!out.length) throw new Error('HackerRank catalogue contained no usable challenges');
+    return out;
+  },
+};
+
 // ---- AtCoder Problems: community-run API, not affiliated with AtCoder ----
 const AC = 'https://kenkoooo.com/atcoder';
 export const atcoderProblems: Adapter = {
@@ -245,7 +287,7 @@ export const atcoderProblems: Adapter = {
   },
 };
 
-export const adapters: Adapter[] = [codeforces, clist, atcoderProblems, leetcode, codechef];
+export const adapters: Adapter[] = [codeforces, clist, atcoderProblems, leetcode, codechef, geeksforgeeks, hackerrank];
 
 export const PLATFORMS = [
   { slug: 'codeforces', name: 'Codeforces', url: 'https://codeforces.com', hosts: ['codeforces.com'] },
@@ -272,11 +314,7 @@ export function capabilities(platform: string) {
   };
   return {
     contests: find('contests'), problemCatalogue: find('problems'), solvedSync: find('submissions'),
-    officialPotd: (() => {
-      const a = adapters.find((x) => x.platforms.includes(platform) && x.dailyProblem);
-      return a ? { status: a.configured() ? 'automatic' as const : 'needs_configuration' as const, source: a.name, official: true }
-        : { status: 'manual_only' as const, source: null };
-    })(),
+    officialPotd: (() => { const a = adapters.find((x) => x.platforms.includes(platform) && x.officialPotd); return a ? { status: a.configured() ? 'automatic' as const : 'needs_configuration' as const, source: a.name } : { status: 'manual_only' as const, source: null }; })(),
     vividPick: find('problems'),
   };
 }
