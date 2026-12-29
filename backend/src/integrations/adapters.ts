@@ -188,9 +188,10 @@ export const codechef: Adapter = {
       const rawDifficulty = String(r.difficulty ?? r.difficultyLevel ?? '').trim();
       const difficulty: string | null = /^school$|^easy$/i.test(rawDifficulty) ? 'Easy'
         : /^(medium|moderate)$/i.test(rawDifficulty) ? 'Medium'
-          : /^hard$/i.test(rawDifficulty) ? 'Hard' : (rawDifficulty || null);
+          : /^hard$/i.test(rawDifficulty) ? 'Hard' : null;
       const rawRating = r.rating ?? r.difficultyRating;
-      const rating = typeof rawRating === 'number' && Number.isFinite(rawRating) ? Math.round(rawRating) : null;
+      const parsedRating = rawRating === null || rawRating === undefined || rawRating === '' ? NaN : Number(rawRating);
+      const rating = Number.isFinite(parsedRating) ? Math.round(parsedRating) : null;
       const tagValue = r.tags ?? r.topics ?? r.tagList;
       const tags = Array.isArray(tagValue) ? tagValue.map((t) => typeof t === 'string' ? t : String((t as any)?.name ?? '')).filter(Boolean) : [];
       records.push({ platform: 'codechef', externalId, title, url, difficulty, rating, tags });
