@@ -14,6 +14,13 @@ export async function pickDaily(now = new Date()) {
   const day = now.toISOString().slice(0, 10);
 
   for (const { slug } of PLATFORMS) {
+    // CodeChef has no verified, currently active official platform-wide POTD feed.
+    // Never publish a catalogue problem there as if it were an official daily challenge.
+    if (slug === 'codechef') {
+      await db.delete(potd).where(and(eq(potd.platform, slug), eq(potd.day, day), eq(potd.kind, 'vivid_pick')));
+      continue;
+    }
+
     const officialAdapter = adapters.find((a) => a.platforms.includes(slug) && a.officialPotd && a.configured());
 
     // Official feeds always take precedence, even if a vivid_pick already exists.
