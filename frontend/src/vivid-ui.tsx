@@ -51,7 +51,12 @@ export const prettyDate=(time:number,prefs:Preferences,format:'full'|'day'|'time
 }
 
 export function PlatformMark({platform}:{platform:Platform}) {
-  const key = String(platform).toLowerCase().replace(/[^a-z]/g,'')
+  const rawKey = String(platform).toLowerCase().replace(/[^a-z]/g,'')
+
+  // Treat the old Coding Ninjas name and Code360 as the same platform.
+  const key = ['codingninjas','codingninja','code360'].includes(rawKey)
+    ? 'code360'
+    : rawKey
 
   const backgrounds:Record<string,string> = {
     codeforces:'bg-[#e9eeff]',
@@ -61,7 +66,7 @@ export function PlatformMark({platform}:{platform:Platform}) {
     geeksforgeeks:'bg-[#e7f2e9]',
     hackerrank:'bg-[#e2f5e9]',
     topcoder:'bg-[#e8edff]',
-    code360:'bg-[#e8f5ef]'
+    code360:'bg-[#fff0e5]'
   }
 
   const logos:Record<string,string> = {
@@ -69,7 +74,8 @@ export function PlatformMark({platform}:{platform:Platform}) {
     codechef:'https://cdn.simpleicons.org/codechef/5B4638',
     geeksforgeeks:'https://cdn.simpleicons.org/geeksforgeeks/2F8D46',
     hackerrank:'https://cdn.simpleicons.org/hackerrank/2EC866',
-    topcoder:'https://cdn.simpleicons.org/topcoder/29A7DF'
+    topcoder:'https://cdn.simpleicons.org/topcoder/29A7DF',
+    code360:'https://cdn.simpleicons.org/codingninjas/DD6620'
   }
 
   return (
@@ -94,21 +100,27 @@ export function PlatformMark({platform}:{platform:Platform}) {
           className="size-7 object-contain"
           onError={e => { e.currentTarget.style.display = 'none' }}
         />
-      ) : key === 'code360' ? (
-        <span className="flex items-center justify-center text-[13px] font-black tracking-tight text-[#13834b]">
-          360
-        </span>
       ) : logos[key] ? (
         <img
           src={logos[key]}
-          alt={String(platform)}
+          alt={key === 'code360' ? 'Code360' : String(platform)}
           loading="lazy"
           className="size-6 object-contain"
-          onError={e => { e.currentTarget.style.display = 'none' }}
+          onError={e => {
+            e.currentTarget.style.display = 'none'
+            const fallback = e.currentTarget.nextElementSibling as HTMLElement | null
+            if (fallback) fallback.hidden = false
+          }}
         />
       ) : (
         <span className="text-xs font-extrabold">
           {String(platform).slice(0,2).toUpperCase()}
+        </span>
+      )}
+
+      {logos[key] && (
+        <span hidden className="text-xs font-extrabold">
+          {key === 'code360' ? '360' : String(platform).slice(0,2).toUpperCase()}
         </span>
       )}
     </span>
