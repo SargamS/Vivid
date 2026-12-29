@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { potd, problems } from '../../db/schema.js';
 import { capabilities, PLATFORMS } from '../../integrations/adapters.js';
@@ -14,8 +14,13 @@ export async function pickDaily(now = new Date()) {
     if (capabilities(slug).vividPick.source === null) continue;
     const [existing] = await db.select().from(potd).where(and(eq(potd.platform, slug), eq(potd.day, day)));
     if (existing) continue;
+    // Keep the original numeric band exactly for Codeforces and AtCoder.
+    // Other platforms use their own published Easy/Medium difficulty labels.
+    const eligibility = slug === 'codeforces' || slug === 'atcoder'
+      ? and(gte(problems.rating, 800), lte(problems.rating, 1600))
+      : inArray(problems.difficulty, ['Easy', 'Medium']);
     const [p] = await db.select({ id: problems.id }).from(problems).where(and(
-      eq(problems.platform, slug), isNull(problems.ownerId), gte(problems.rating, 800), lte(problems.rating, 1600),
+      eq(problems.platform, slug), isNull(problems.ownerId), eligibility,
       sql`NOT EXISTS (SELECT 1 FROM ${potd} WHERE ${potd.problemId} = ${problems.id})`,
     )).orderBy(sql`md5(${problems.externalId} || ${day})`).limit(1);
     if (!p) continue;
