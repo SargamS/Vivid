@@ -194,7 +194,7 @@ export function ProblemView(){
 
   return <><Head tag="02 / Practice" title="Daily problems" desc="Practice problems and track your progress across platforms."/>
     <div className="grid gap-4">
-      <Tabs items={['Today','Archive','Bookmarks']} value={mode} onChange={change(setMode)}/>
+      <Tabs items={['Today','Bookmarks']} value={mode} onChange={change(setMode)}/>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <input aria-label="Search problems" placeholder="Search problems…" className={control} value={search} onChange={e=>change(setSearch)(e.target.value)}/>
         <Select name="Platform" value={platform} onChange={change(setPlatform)} options={['All platforms',...platforms]}/>
