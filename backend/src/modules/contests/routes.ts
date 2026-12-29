@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, gte, ilike, lte, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/client.js';
-import { contests } from '../../db/schema.js';
+import { contestBookmarks, contests } from '../../db/schema.js';
 import { createRouter, pageQuery, paged, uuidParam } from '../../common/http.js';
 import { notFound } from '../../common/errors.js';
 
@@ -39,6 +39,29 @@ route({
       .orderBy(query.status === 'completed' ? desc(contests.startsAt) : asc(contests.startsAt), asc(contests.id))
       .limit(query.limit).offset((query.page - 1) * query.limit);
     return paged(rows.map((c) => withStatus(c, now)), query, await db.$count(contests, cond));
+  },
+});
+
+
+route({
+  method: 'get', path: '/contests/bookmarks', summary: 'List my bookmarked contest IDs', access: 'any',
+  handler: async ({ auth }) => (await db.select({ contestId: contestBookmarks.contestId })
+    .from(contestBookmarks).where(eq(contestBookmarks.userId, auth.userId))).map((row) => row.contestId),
+});
+
+route({
+  method: 'put', path: '/contests/:id/bookmark', summary: 'Save or remove a contest bookmark', access: 'web',
+  params: uuidParam, body: z.object({ bookmarked: z.boolean() }),
+  handler: async ({ auth, params, body }) => {
+    const [contest] = await db.select({ id: contests.id }).from(contests).where(eq(contests.id, params.id));
+    if (!contest) throw notFound('Contest');
+    if (body.bookmarked) {
+      await db.insert(contestBookmarks).values({ userId: auth.userId, contestId: contest.id }).onConflictDoNothing();
+    } else {
+      await db.delete(contestBookmarks).where(and(
+        eq(contestBookmarks.userId, auth.userId), eq(contestBookmarks.contestId, contest.id)));
+    }
+    return { contestId: contest.id, bookmarked: body.bookmarked };
   },
 });
 
