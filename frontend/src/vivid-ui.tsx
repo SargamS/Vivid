@@ -59,14 +59,17 @@ export function PlatformMark({platform}:{platform:Platform}) {
     codechef:'bg-[#eee7df]',
     atcoder:'bg-[#e8e9f0]',
     geeksforgeeks:'bg-[#e7f2e9]',
-    hackerrank:'bg-[#e2f5e9]'
+    hackerrank:'bg-[#e2f5e9]',
+    topcoder:'bg-[#e8edff]',
+    code360:'bg-[#e8f5ef]'
   }
 
   const logos:Record<string,string> = {
     leetcode:'https://cdn.simpleicons.org/leetcode/FFA116',
     codechef:'https://cdn.simpleicons.org/codechef/5B4638',
     geeksforgeeks:'https://cdn.simpleicons.org/geeksforgeeks/2F8D46',
-    hackerrank:'https://cdn.simpleicons.org/hackerrank/2EC866'
+    hackerrank:'https://cdn.simpleicons.org/hackerrank/2EC866',
+    topcoder:'https://cdn.simpleicons.org/topcoder/29A7DF'
   }
 
   return (
