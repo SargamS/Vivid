@@ -99,7 +99,7 @@ export const topcoderArchive: Adapter = {
       const url = String(p.url ?? '').trim();
       const id = String(p.id ?? '').trim();
       if (!title || !id || !/^https:\/\/(?:[a-z0-9-]+\.)*topcoder\.com\//i.test(url)) continue;
-      const parsed = p.rating === null || p.rating === undefined || p.rating === '' ? NaN : Number(p.rating);
+      const parsed = p.rating === null || p.rating === undefined ? NaN : Number(p.rating);
       const rating = Number.isFinite(parsed) ? Math.round(parsed) : null;
       rows.push({ platform: 'topcoder', externalId: id, title, url, rating, difficulty: difficultyOf(rating), tags: [] });
     }
