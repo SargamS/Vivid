@@ -1,4 +1,3 @@
-
 import {useEffect,useState,type CSSProperties} from 'react'
 import Dashboard from './Dashboard'
 import Admin,{AdminForm} from './Admin'
@@ -94,12 +93,11 @@ export default function App() {
   const [now,setNow]=useState(Date.now())
   const [dialog,setDialog]=useState<{type:string;itemId?:string}|null>(null)
   const [message,toast]=useState('')
-  const [systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches)
   const [saveError,setSaveError]=useState(false)
 
   const [page,extra]=route.split('/')
   const user=w.people.find(p=>p.id===w.session&&!p.suspended)
-  const dark=w.prefs.mode==='dark'||w.prefs.mode==='system'&&systemDark
+  const dark=false
   const theme=w.themes.find(t=>t.id===w.prefs.theme)
   const unread=w.notices.filter(n=>!n.read).length
   const isPublic=publicRoutes.includes(page)||page==='extension'&&!user
@@ -190,13 +188,6 @@ export default function App() {
   },[message])
 
   useEffect(()=>{
-    const m=matchMedia('(prefers-color-scheme: dark)')
-    const handler=()=>setSystemDark(m.matches)
-    m.addEventListener('change',handler)
-    return ()=>m.removeEventListener('change',handler)
-  },[])
-
-  useEffect(()=>{
     const hotkey=(e:KeyboardEvent)=>{
       if(user&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
         e.preventDefault()
@@ -282,7 +273,6 @@ export default function App() {
             <div className="flex min-w-0 items-center gap-2.5 text-sm"><Btn icon="menu" title="Open navigation" style="ghost" className="lg:hidden" onClick={()=>open('menu')}/><span className="hidden font-semibold text-muted sm:inline">Workspace</span><span className="hidden text-muted sm:inline">/</span><strong className="truncate">{title}</strong></div>
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <button onClick={()=>open('search')} aria-label="Search workspace (Control or Command K)" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-[9px] border border-line bg-paper px-2.5 text-sm text-muted hover:border-muted sm:min-w-[212px] sm:justify-start"><Icon name="search" size={17}/><span className="hidden sm:inline">Search anything…</span><kbd className="ml-auto hidden rounded border border-line bg-panel px-1.5 py-0.5 text-sm sm:inline">⌘ K</kbd></button>
-              <button onClick={()=>prefs({mode:dark?'light':'dark'})} aria-label={dark?'Switch to light mode':'Switch to dark mode'} title={dark?'Light mode':'Dark mode'} className="grid size-11 place-items-center rounded-lg text-ink hover:bg-paper"><Icon name={dark?'sun':'moon'}/></button>
               <a href="#notifications" aria-label={`Notifications, ${unread} unread`} className="relative grid size-11 place-items-center rounded-lg text-ink hover:bg-paper"><Icon name="bell"/>{unread>0&&<span aria-hidden="true" className="absolute top-[9px] right-[10px] size-2 rounded-full border border-panel bg-[#db3970]"/>}</a>
               <span className="hidden h-7 border-l border-line sm:block"/>
               <button onClick={()=>open('account')} title="Account menu" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-1 text-left hover:bg-paper"><Avatar name={user.name} image={user.avatar}/><span className="hidden text-sm font-bold md:inline">{user.name}</span><span className="hidden sm:inline"><Icon name="down" size={14}/></span></button>
