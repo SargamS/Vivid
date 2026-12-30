@@ -1,12 +1,11 @@
 
-import {useState,type FormEvent} from 'react'
+import {useEffect,useState,type FormEvent} from 'react'
 import {Activity,getMetrics,OrbitArt} from './Dashboard'
 import {browserZone,id,noticeTypes,platforms,toggle,type Person,type Preferences} from './vivid-service'
 import {Avatar,Btn,Empty,Field,Head,Icon,Pill,Section,Select,Tabs,ThemeArt,control,cx,download,go,panel,prettyDate,useVivid} from './vivid-ui'
-import {applyTheme} from './ThemeViews'
 import {api,setAuthToken} from './api'
 
-const settings=['Account','Appearance','Notifications','Regional','Extension','Privacy']
+const settings=['Account','Notifications','Regional','Extension']
 const zones=[...new Set([browserZone,'UTC','America/Los_Angeles','America/Denver','America/Chicago','America/New_York','America/Toronto','America/Sao_Paulo','Europe/London','Europe/Paris','Europe/Berlin','Africa/Lagos','Asia/Dubai','Asia/Kolkata','Asia/Singapore','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'])]
 const info:Record<string,{title:string;body:string}>={
   docs:{title:'Documentation',body:'Use the workspace to find sample contests, track daily problems, manage your calendar, and design themes. This preview saves data only in this browser.'},
@@ -531,7 +530,7 @@ function NotificationFields({value,onChange}:{value:Preferences;onChange:(p:Part
         <input type="checkbox" checked={value.channels.includes('In-app')} onChange={()=>onChange({channels:toggle(value.channels,'In-app')})}/>
         In-app notifications
       </label>
-      <p className="text-sm text-muted">Push, extension and email delivery require connected services.</p>
+      <p className="text-sm text-muted">Desktop push can be enabled below. VIVID sends reminders through the browser notification service.</p>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <Field name="Quiet hours start"><input type="time" className={control} value={value.quietFrom} onChange={e=>onChange({quietFrom:e.target.value})}/></Field>
@@ -583,31 +582,94 @@ export function Profile(){
   </>
 }
 
+function decodeVapidKey(value:string){
+  const padded=value+'='.repeat((4-value.length%4)%4)
+  const raw=atob(padded.replace(/-/g,'+').replace(/_/g,'/'))
+  return Uint8Array.from(raw,c=>c.charCodeAt(0))
+}
+
+function PushSetup(){
+  const [status,setStatus]=useState('Checking notification support…')
+  const [busy,setBusy]=useState(false)
+  useEffect(()=>{
+    let alive=true
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)){setStatus('Desktop push is not supported by this browser.');return}
+    navigator.serviceWorker.getRegistration('/').then(async reg=>{
+      if(!alive)return
+      const sub=reg?await reg.pushManager.getSubscription():null
+      setStatus(sub?'Desktop notifications are enabled on this device.':'Desktop notifications are not enabled on this device.')
+    }).catch(()=>setStatus('Could not check notification settings.'))
+    return()=>{alive=false}
+  },[])
+  const enable=async()=>{
+    setBusy(true)
+    try{
+      if(!('serviceWorker' in navigator)||!('PushManager' in window))throw Error('This browser does not support desktop push notifications.')
+      const permission=await Notification.requestPermission()
+      if(permission!=='granted')throw Error('Allow notifications in your browser settings to continue.')
+      const key=await api.get<{enabled:boolean;publicKey:string|null}>('/notifications/push/public-key')
+      if(!key.enabled||!key.publicKey)throw Error('Desktop push is not configured on the VIVID server yet. Add the VAPID public/private keys to the backend.')
+      const registration=await navigator.serviceWorker.register('/sw.js')
+      const subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodeVapidKey(key.publicKey)})
+      const json=subscription.toJSON()
+      if(!json.endpoint||!json.keys?.p256dh||!json.keys?.auth)throw Error('The browser returned an incomplete push subscription.')
+      await api.post('/notifications/push/subscriptions',{endpoint:json.endpoint,keys:json.keys})
+      await api.patch('/users/me/preferences',{pushNotifications:true})
+      setStatus('Desktop notifications are enabled on this device.')
+    }catch(e){setStatus(e instanceof Error?e.message:'Could not enable desktop notifications.')}finally{setBusy(false)}
+  }
+  return <div className="grid gap-2 rounded-xl border border-line bg-paper p-4">
+    <div><h3 className="font-bold">Desktop notifications</h3><p className="mt-1 text-sm text-muted">Receive VIVID reminders as system notifications, even when the website tab is closed. Your browser must remain running, and the server must have VAPID keys configured.</p></div>
+    <p className="text-sm" role="status">{status}</p>
+    <Btn style="primary" disabled={busy} onClick={enable}>{busy?'Enabling…':'Enable desktop notifications'}</Btn>
+  </div>
+}
+
 export function Settings({initial}:{initial?:string}){
   const {w,set,prefs,toast}=useVivid()
   const tab=settings.includes(initial??'')?initial!:'Account'
   const user=w.people.find(u=>u.id===w.session)!
   const [draft,setDraft]=useState(w.prefs)
   const [error,setError]=useState('')
+  const [saving,setSaving]=useState(false)
+  const [syncNote,setSyncNote]=useState('')
+  useEffect(()=>{let live=true;api.get<any[]>('/platform-accounts').then(rows=>{if(!live)return;const handles={...w.prefs.handles};for(const row of rows??[]){const label=({codeforces:'Codeforces',leetcode:'LeetCode',codechef:'CodeChef',atcoder:'AtCoder',geeksforgeeks:'GeeksforGeeks',hackerrank:'HackerRank',topcoder:'Topcoder',code360:'Code360'} as Record<string,string>)[row.platform];if(label)handles[label as keyof typeof handles]=row.handle;}setDraft(d=>({...d,handles}));prefs({handles});}).catch(()=>{});return()=>{live=false}},[])
+
 
   const change=(p:Partial<Preferences>)=>setDraft(s=>({...s,...p}))
 
-  const updateProfile=(e:FormEvent<HTMLFormElement>)=>{
+  const updateProfile=async(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault()
     const f=new FormData(e.currentTarget)
     const name=String(f.get('name')).trim()
     const email=String(f.get('email')).trim()
     const avatar=String(f.get('avatar')).trim()
-
+    const bio=String(f.get('bio')).trim()
     if(!name||w.people.some(p=>p.id!==user.id&&p.email.toLowerCase()===email.toLowerCase())||avatar&&!/^https?:\/\//i.test(avatar)){
       setError('Enter a name, unique email, and an HTTP(S) avatar URL if provided.')
       return
     }
-
-    set(s=>({...s,people:s.people.map(p=>p.id===user.id?{...p,name,email,bio:String(f.get('bio')).trim(),avatar}:p)}))
-    prefs(draft)
-    setError('')
-    toast('Profile and handles saved.')
+    const slugs:Record<string,string>={Codeforces:'codeforces',LeetCode:'leetcode',CodeChef:'codechef',AtCoder:'atcoder',GeeksforGeeks:'geeksforgeeks',HackerRank:'hackerrank',Topcoder:'topcoder',Code360:'code360'}
+    setSaving(true);setError('');setSyncNote('')
+    try{
+      await api.patch('/users/me/profile',{displayName:name,bio})
+      const current=await api.get<any[]>('/platform-accounts')
+      const existing=new Map((current??[]).map(row=>[row.platform,row]))
+      for(const platform of platforms){
+        const slug=slugs[platform],handle=(draft.handles[platform]??'').trim()
+        if(handle)await api.put(`/platform-accounts/${slug}`,{handle})
+        else if(existing.has(slug))await api.delete(`/platform-accounts/${slug}`)
+      }
+      const capabilities=await api.get<any[]>('/platforms').catch(()=>[])
+      const supported=new Set((capabilities??[]).filter(p=>p.capabilities?.solvedSync?.status==='automatic').map(p=>p.slug))
+      const results=await Promise.allSettled(platforms.filter(p=>(draft.handles[p]??'').trim()&&supported.has(slugs[p])).map(p=>api.post(`/platform-accounts/${slugs[p]}/sync`)))
+      const synced=results.filter(r=>r.status==='fulfilled').length
+      const failed=results.length-synced
+      set(s=>({...s,people:s.people.map(p=>p.id===user.id?{...p,name,email,bio,avatar}:p)}))
+      prefs(draft)
+      setSyncNote(`${synced} platform sync${synced===1?'':'s'} completed${failed?`; ${failed} could not sync`:''}. Platforms without a supported public submission source are saved but cannot be auto-synced yet.`)
+      toast('Profile and platform handles saved.')
+    }catch(err){setError(err instanceof Error?err.message:'Could not save your profile and handles.')}finally{setSaving(false)}
   }
 
   return <>
@@ -619,40 +681,31 @@ export function Settings({initial}:{initial?:string}){
         <form className="grid gap-3" onSubmit={updateProfile}>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field name="Display name"><input name="name" required maxLength={70} className={control} defaultValue={user.name}/></Field>
-            <Field name="Email"><input name="email" required type="email" className={control} defaultValue={user.email}/></Field>
+            <Field name="Email"><input name="email" required type="email" className={control} value={user.email} readOnly/></Field>
           </div>
           <Field name="Avatar URL"><input name="avatar" type="url" className={control} defaultValue={user.avatar}/></Field>
           <Field name="Bio"><textarea name="bio" className={control} defaultValue={user.bio} maxLength={280}/></Field>
           <h3 className="font-bold">Connected platform handles</h3>
           <PlatformFields value={draft} onChange={change}/>
           {error&&<p role="alert" className="text-sm font-bold">{error}</p>}
-          <Btn style="primary" className="justify-self-start" submit>Save profile</Btn>
+          {syncNote&&<p className="text-sm text-muted" role="status">{syncNote}</p>}
+          <Btn style="primary" className="justify-self-start" disabled={saving} submit>{saving?'Saving & syncing…':'Save profile & sync handles'}</Btn>
         </form>
         <div className="border-t border-line pt-4">
           <h3 className="font-bold">Account security</h3>
           <p className="my-2 text-sm text-muted">Password changes and verified account security need the live service.</p>
           <Btn href="#reset">Password settings</Btn>
         </div>
-      </>:tab==='Appearance'?<>
-        <Field name="Color mode"><Select name="Color mode" value={draft.mode} onChange={mode=>change({mode})} options={[{value:'light',label:'Light'},{value:'dark',label:'Dark'},{value:'system',label:'System'}]}/></Field>
-        <Field name="Default theme"><Select name="Default theme" value={draft.theme} onChange={theme=>change({theme})} options={[{value:'',label:'VIVID original'},...w.themes.filter(t=>t.published||t.custom).map(t=>({value:t.id,label:t.name}))]}/></Field>
-        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.compact} onChange={e=>change({compact:e.target.checked})}/> Compact workspace spacing</label>
-      </>:tab==='Notifications'?<NotificationFields value={draft} onChange={change}/>:tab==='Regional'?<div className="grid gap-3 sm:grid-cols-3">
+      </>:tab==='Notifications'?<><NotificationFields value={draft} onChange={change}/><PushSetup/></>:tab==='Regional'?<div className="grid gap-3 sm:grid-cols-3">
         <Field name="Timezone"><Select name="Timezone" value={draft.timezone} onChange={timezone=>change({timezone})} options={zones}/></Field>
         <Field name="Date format"><Select name="Date format" value={draft.dateFormat} onChange={dateFormat=>change({dateFormat})} options={['Readable','ISO']}/></Field>
         <Field name="Time format"><Select name="Time format" value={draft.timeFormat} onChange={timeFormat=>change({timeFormat})} options={['12-hour','24-hour']}/></Field>
       </div>:tab==='Extension'?<>
         <p className="text-sm text-muted">No confirmed connected devices. View installation and platform preferences on the extension page.</p>
         <Btn href="#extension" className="justify-self-start" after="arrow">Extension settings</Btn>
-      </>:<>
-        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.privateProfile} onChange={e=>change({privateProfile:e.target.checked})}/> Keep profile private</label>
-        <p className="text-sm text-muted">This flag is saved locally. There is no public profile directory in the preview.</p>
-        <div className="flex flex-wrap gap-2">
-          <Btn onClick={()=>download('vivid-preview-data.json',JSON.stringify({profile:user,preferences:w.prefs,progress:w.progress,bookmarks:w.bookmarks,events:w.events},null,2))}>Export preview data</Btn>
-          {!['demo','admin'].includes(user.id)&&<Btn icon="trash" onClick={()=>{if(confirm('Delete this local preview profile?')){set(s=>({...s,people:s.people.filter(p=>p.id!==user.id),session:null}));go('landing')}}}>Delete local profile</Btn>}
-        </div>
-      </>}
-      {!['Account','Extension'].includes(tab)&&<Btn style="primary" className="justify-self-start" onClick={()=>{const t=w.themes.find(x=>x.id===draft.theme);prefs(draft);if(tab==='Appearance'&&t&&draft.theme!==w.prefs.theme&&draft.mode===w.prefs.mode)applyTheme(t,prefs);toast('Preferences saved.')}}>Save preferences</Btn>}
+      </>:<p className="text-sm text-muted">Choose a settings section.</p>
+      }
+      {tab==='Notifications'||tab==='Regional'?<Btn style="primary" className="justify-self-start" onClick={async()=>{prefs(draft);try{await api.patch('/users/me/preferences',{timezone:draft.timezone,quietStart:draft.quietFrom||null,quietEnd:draft.quietTo||null})}catch{}toast('Preferences saved.')}}>Save preferences</Btn>:null}
     </section>
   </>
 }
