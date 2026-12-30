@@ -13,7 +13,7 @@ const paths:Record<string,string> = {
   chart:'M4 4v16h16M8 15l4-5 3 2 5-6', bolt:'m13 2-9 12h7l-1 8 10-12h-7z', puzzle:'M3 4h7a2.5 2.5 0 1 1 5 0h5v6a2.5 2.5 0 1 1 0 5v5h-6a2.5 2.5 0 1 0-5 0H3v-6a2.5 2.5 0 1 0 0-5z',
   heart:'M20 5a5 5 0 0 0-8 2 5 5 0 0 0-8-2c-3 3 0 7 8 14 8-7 11-11 8-14z', note:'M5 3h14v13l-5 5H5zM8 8h8m-8 4h8', list:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', star:'M12 2l2.8 6 6.7 1-4.8 4.7 1.1 6.7-5.8-3.1-5.8 3.1 1.1-6.7L2.5 9l6.7-1z',
   edit:'m5 16 11-11 3 3L8 19H5zm9-9 3 3', trash:'M4 6h16M9 6V3h6v3m3 0-1 15H7L6 6m4 3v8m4-8v8', chrome:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zm-6 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm-4-4h9.2M8.5 14l-4.6-8m11.6 8-4.6 8',
-  globe:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM2 12h20m-10 10c-5-5-5-15 0-20 5 5 5 15 0 20z', sliders:'M4 7h16M4 17h16M9 4v6m6 4v6', logout:'M10 3H4v18h6m4-5 4-4-4-4m-6 4h13'
+  globe:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM2 12h20m-10 10c-5-5-5-15 0-20 5 5 5 15 0 20z', sliders:'M4 7h16M4 17h16M9 4v6m6 4v6', logout:'M10 3H4v18h6m4-5 4-4-4-4m-6 4h13', moon:'M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5z', sun:'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z'
 }
 export function Icon({name,size=19,fill='none'}:{name:string;size?:number;fill?:string}){return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={paths[name]??paths.bolt}/></svg>}
 export const go = (route:string) => {window.location.hash=route}
