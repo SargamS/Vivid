@@ -1,4 +1,3 @@
-
 import {useEffect,useState,type FormEvent} from 'react'
 import {Activity,getMetrics,OrbitArt} from './Dashboard'
 import {browserZone,id,noticeTypes,platforms,toggle,type Person,type Preferences} from './vivid-service'
@@ -502,7 +501,7 @@ export function Onboarding(){
         <>
           <NotificationFields value={draft} onChange={change}/>
           <Field name="Default theme">
-            <Select name="Default theme" value={draft.theme} onChange={theme=>change({theme,mode:w.themes.find(t=>t.id===theme)?.light===false?'dark':'light'})} options={[{value:'',label:'VIVID original'},...w.themes.filter(t=>t.published).map(t=>({value:t.id,label:t.name}))]}/>
+            <Select name="Default theme" value={draft.theme} onChange={theme=>change({theme})} options={[{value:'',label:'VIVID original'},...w.themes.filter(t=>t.published).map(t=>({value:t.id,label:t.name}))]}/>
           </Field>
         </>
       }
