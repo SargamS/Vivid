@@ -117,13 +117,8 @@ export default function App() {
     let active=true
 
     const restoreSession=async()=>{
-      const token=sessionStorage.getItem('vivid_token')
-
-      if(!token){
-        if(active)setAuthLoading(false)
-        return
-      }
-
+      // Always ask the backend to restore the session. The HttpOnly vivid_session
+      // cookie survives browser restarts even when sessionStorage has been cleared.
       try{
         const me=await api.get<CurrentUser>('/users/me')
 
@@ -169,6 +164,10 @@ export default function App() {
   useEffect(()=>{
     if(!authLoading&&!user&&!isPublic)go('login')
   },[user,isPublic,authLoading])
+
+  useEffect(()=>{
+    if(!authLoading&&user&&(page==='login'||page==='signup'))go('home')
+  },[user,authLoading,page])
 
   useEffect(()=>{
     try{
@@ -283,6 +282,7 @@ export default function App() {
             <div className="flex min-w-0 items-center gap-2.5 text-sm"><Btn icon="menu" title="Open navigation" style="ghost" className="lg:hidden" onClick={()=>open('menu')}/><span className="hidden font-semibold text-muted sm:inline">Workspace</span><span className="hidden text-muted sm:inline">/</span><strong className="truncate">{title}</strong></div>
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <button onClick={()=>open('search')} aria-label="Search workspace (Control or Command K)" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-[9px] border border-line bg-paper px-2.5 text-sm text-muted hover:border-muted sm:min-w-[212px] sm:justify-start"><Icon name="search" size={17}/><span className="hidden sm:inline">Search anything…</span><kbd className="ml-auto hidden rounded border border-line bg-panel px-1.5 py-0.5 text-sm sm:inline">⌘ K</kbd></button>
+              <button onClick={()=>prefs({mode:dark?'light':'dark'})} aria-label={dark?'Switch to light mode':'Switch to dark mode'} title={dark?'Light mode':'Dark mode'} className="grid size-11 place-items-center rounded-lg text-ink hover:bg-paper"><Icon name={dark?'sun':'moon'}/></button>
               <a href="#notifications" aria-label={`Notifications, ${unread} unread`} className="relative grid size-11 place-items-center rounded-lg text-ink hover:bg-paper"><Icon name="bell"/>{unread>0&&<span aria-hidden="true" className="absolute top-[9px] right-[10px] size-2 rounded-full border border-panel bg-[#db3970]"/>}</a>
               <span className="hidden h-7 border-l border-line sm:block"/>
               <button onClick={()=>open('account')} title="Account menu" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-1 text-left hover:bg-paper"><Avatar name={user.name} image={user.avatar}/><span className="hidden text-sm font-bold md:inline">{user.name}</span><span className="hidden sm:inline"><Icon name="down" size={14}/></span></button>
