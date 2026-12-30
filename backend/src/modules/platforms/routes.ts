@@ -23,10 +23,9 @@ route({
 });
 
 route({
-  method: 'put', path: '/platform-accounts/:platform', summary: 'Link a public handle (used to read public submissions only)', access: 'web',
+  method: 'put', path: '/platform-accounts/:platform', summary: 'Save a public platform handle; automatic solved-status sync depends on platform support', access: 'web',
   params: platformParam, body: z.object({ handle: z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/) }),
   handler: async ({ auth, params, body }) => {
-    if (capabilities(params.platform).solvedSync.source === null) throw badRequest('Solved-status sync is not supported for this platform; mark problems manually');
     const [row] = await db.insert(platformAccounts).values({ userId: auth.userId, platform: params.platform, handle: body.handle })
       .onConflictDoUpdate({ target: [platformAccounts.userId, platformAccounts.platform], set: { handle: body.handle, lastSyncAt: null } }).returning();
     return row;
@@ -44,6 +43,6 @@ route({
 
 route({
   method: 'post', path: '/platform-accounts/:platform/sync', summary: 'Sync my solved problems now', access: 'web',
-  params: platformParam, limit: { max: 4, minutes: 10 },
+  params: platformParam, limit: { max: 8, minutes: 10 },
   handler: async ({ auth, params }) => syncAccount(auth.userId, params.platform),
 });
