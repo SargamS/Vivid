@@ -7,7 +7,8 @@ type ApiOptions = {
   query?: Record<string, string | number | boolean | undefined>;
 };
 
-// Keep the login token across page refreshes in this browser tab.
+// The backend also sets a persistent, HttpOnly session cookie. Keep bearer tokens
+// in memory/session storage only; cookie auth restores sessions after browser restarts.
 let authToken = sessionStorage.getItem('vivid_token');
 
 export function setAuthToken(token: string | null) {
