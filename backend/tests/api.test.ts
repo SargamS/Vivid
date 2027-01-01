@@ -77,6 +77,25 @@ describe('platforms, contests, problems, POTD', () => {
     expect(r.body.data).toHaveLength(1);
     expect(r.body.meta.total).toBe(1);
   }, 30_000);
+  it('offers backend profile sync for all eight coding platforms and stores fetched profile data', async () => {
+    const platforms = (await api().get('/api/v1/platforms').expect(200)).body.data;
+    const expected = ['leetcode', 'codeforces', 'codechef', 'atcoder', 'geeksforgeeks', 'hackerrank', 'topcoder', 'code360'];
+    for (const slug of expected) expect(platforms.find((p: any) => p.slug === slug)?.capabilities.profileSync.status).toBe('automatic');
+
+    await api().put('/api/v1/platform-accounts/codeforces').set(user.auth).send({ handle: 'tourist' }).expect(200);
+    const profileSpy = vi.spyOn(codeforces, 'profile').mockResolvedValue({
+      handle: 'tourist', displayName: 'Tourist', profileUrl: 'https://codeforces.com/profile/tourist',
+      rating: 3900, maxRating: 4000, rank: 'legendary grandmaster', contestsParticipated: 200,
+      source: 'test fixture', coverage: 'full',
+    });
+    const submissionsSpy = vi.spyOn(codeforces, 'submissions').mockResolvedValue([]);
+    await api().post('/api/v1/platform-accounts/codeforces/sync').set(user.auth).expect(200);
+    const status = (await api().get('/api/v1/platform-accounts/status').set(user.auth).expect(200)).body.data;
+    expect(status.find((p: any) => p.platform === 'codeforces')?.profileData?.displayName).toBe('Tourist');
+    expect(status.find((p: any) => p.platform === 'codeforces')?.profileSyncAt).toBeTruthy();
+    profileSpy.mockRestore(); submissionsSpy.mockRestore();
+  });
+
   it('records a source failure without losing data', async () => {
     const spy = vi.spyOn(codeforces, 'contests').mockRejectedValue(new Error('codeforces.com responded 503'));
     await expect(syncContests()).rejects.toThrow('503');
