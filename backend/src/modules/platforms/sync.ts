@@ -1,6 +1,6 @@
-import { and, eq, gt, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, like, notInArray, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { activityDays, contests, platformAccounts, platforms, preferences, problems, progress } from '../../db/schema.js';
+import { activityDays, contestParticipation, contests, platformAccounts, platforms, preferences, problems, progress } from '../../db/schema.js';
 import { adapters, type Adapter, type ContestRecord, type ProblemRecord, type SolveRecord } from '../../integrations/adapters.js';
 import { badRequest } from '../../common/errors.js';
 import { DateTime } from 'luxon';
@@ -79,7 +79,7 @@ export async function applySolves(userId: string, platform: string, solves: Solv
   const best = new Map<string, SolveRecord>();
   for (const s of solves) {
     const cur = best.get(s.externalId);
-    if (!cur || (s.solved && (!cur.solved || s.at < cur.at))) best.set(s.externalId, s);
+    if (!cur || (s.solved && (!cur.solved || (!!s.at && (!cur.at || s.at < cur.at))))) best.set(s.externalId, s);
   }
   if (!best.size) return 0;
   const [pref] = await db.select({ tz: preferences.timezone }).from(preferences).where(eq(preferences.userId, userId));
@@ -90,7 +90,7 @@ export async function applySolves(userId: string, platform: string, solves: Solv
   for (const c of chunks(matched)) {
     await db.insert(progress).values(c.map((s) => ({
       userId, problemId: ids.get(s.externalId)!, status: (s.solved ? 'SOLVED' : 'ATTEMPTED') as 'SOLVED' | 'ATTEMPTED',
-      solvedAt: s.solved ? s.at : null,
+      solvedAt: s.solved ? s.at ?? null : null,
     }))).onConflictDoUpdate({
       target: [progress.userId, progress.problemId],
       // Never downgrade a solved problem.
@@ -99,7 +99,7 @@ export async function applySolves(userId: string, platform: string, solves: Solv
         solvedAt: sql`COALESCE(${progress.solvedAt}, excluded.solved_at)`,
       },
     });
-    const days = [...new Set(c.filter((s) => s.solved).map((s) => DateTime.fromJSDate(s.at, { zone: pref!.tz }).toISODate()!))];
+    const days = pref ? [...new Set(c.filter((s) => s.solved && s.at).map((s) => DateTime.fromJSDate(s.at!, { zone: pref.tz }).toISODate()!))] : [];
     if (days.length) await db.insert(activityDays).values(days.map((day) => ({ userId, day }))).onConflictDoNothing();
   }
   return matched.length;
@@ -107,9 +107,63 @@ export async function applySolves(userId: string, platform: string, solves: Solv
 
 export async function syncAccount(userId: string, platform: string) {
   const [acc] = await db.select().from(platformAccounts).where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
-  const a = adapters.find((x) => x.platforms.includes(platform) && x.submissions && x.configured());
-  if (!acc || !a) throw badRequest('No linked account or no sync source for this platform');
-  const n = await applySolves(userId, platform, await a.submissions!(acc.handle));
-  await db.update(platformAccounts).set({ lastSyncAt: new Date() }).where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
-  return { matched: n };
+  const a = adapters.find((x) => x.platforms.includes(platform) && (x.profile || x.submissions) && x.configured());
+  if (!acc || !a) throw badRequest('No linked account or no public profile sync source for this platform');
+
+  let profileSynced = false;
+  let profileError: string | null = null;
+  if (a.profile) {
+    try {
+      const profile = await a.profile(acc.handle);
+      await db.update(platformAccounts).set({ profileData: profile as unknown as Record<string, unknown>, profileSyncAt: new Date(), profileSyncError: null })
+        .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
+      profileSynced = true;
+    } catch (error) {
+      profileError = String((error as Error)?.message ?? error).slice(0, 300);
+      await db.update(platformAccounts).set({ profileSyncError: profileError })
+        .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
+    }
+  }
+
+  let matched = 0;
+  let contestsMatched = 0;
+  let submissionError: string | null = null;
+  try {
+    const submissions = a.submissions ? await a.submissions(acc.handle) : [];
+    matched = await applySolves(userId, platform, submissions);
+    const activity = new Map<string, Date[]>();
+    for (const item of submissions) if (item.contestExternalId && item.at) {
+      const list = activity.get(item.contestExternalId) ?? [];
+      list.push(item.at);
+      activity.set(item.contestExternalId, list);
+    }
+    for (const [externalId, dates] of activity) {
+      const [contest] = await db.select({ id: contests.id }).from(contests)
+        .where(and(eq(contests.platform, platform), eq(contests.externalId, externalId)));
+      const [matchedByUrl] = contest ? [contest] : await db.select({ id: contests.id }).from(contests)
+        .where(and(eq(contests.platform, platform), like(contests.url, `%/contests/${externalId}%`))).limit(1);
+      const resolvedContest = contest ?? matchedByUrl;
+      if (!resolvedContest) continue;
+      const firstActivityAt = new Date(Math.min(...dates.map(Number)));
+      const lastActivityAt = new Date(Math.max(...dates.map(Number)));
+      await db.insert(contestParticipation).values({ userId, contestId: resolvedContest.id, platform, externalId, firstActivityAt, lastActivityAt })
+        .onConflictDoUpdate({ target: [contestParticipation.userId, contestParticipation.contestId], set: { firstActivityAt, lastActivityAt, updatedAt: new Date() } });
+      contestsMatched++;
+    }
+  } catch (error) {
+    submissionError = String((error as Error)?.message ?? error).slice(0, 300);
+  }
+
+  const activitySynced = !!a.submissions && !submissionError;
+  if (!profileSynced && !activitySynced) {
+    const message = [profileError, submissionError].filter(Boolean).join('; ') || 'No public profile or activity data was returned';
+    await db.update(platformAccounts).set({ lastSyncError: message.slice(0, 300) })
+      .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
+    throw new Error(message);
+  }
+
+  const syncedAt = new Date();
+  await db.update(platformAccounts).set({ lastSyncAt: syncedAt, lastSyncError: submissionError })
+    .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
+  return { matched, contestsMatched, profileSynced, profileError, submissionError, syncedAt };
 }
