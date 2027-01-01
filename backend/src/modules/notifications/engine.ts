@@ -24,14 +24,15 @@ export async function notify(n: Notice, now = new Date()) {
     if (!row) return null;
     const [r] = await tx.select({ p: preferences, email: users.email, verified: users.emailVerifiedAt, status: users.status }).from(preferences)
       .innerJoin(users, eq(users.id, preferences.userId)).where(eq(preferences.userId, n.userId));
-    const at = afterQuietHours(now, r!.p.timezone, r!.p.quietStart, r!.p.quietEnd);
+    if (!r || r.status !== 'ACTIVE') return row;
+    const at = afterQuietHours(now, r.p.timezone, r.p.quietStart, r.p.quietEnd);
     const targets: Array<{ channel: 'web_push' | 'email'; target: string }> = [];
-    if (r!.p.pushNotifications) {
+    if (r.p.pushNotifications) {
       const subs = await tx.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, n.userId));
       targets.push(...subs.map((s) => ({ channel: 'web_push' as const, target: s.id })));
     }
-    if (r!.p.emailNotifications && r!.verified && (mailEnabled || config.NODE_ENV === 'test')) targets.push({ channel: 'email', target: r!.email });
-    if (targets.length && r!.status === 'ACTIVE') {
+    if (r.p.emailNotifications && r.verified && (mailEnabled || config.NODE_ENV === 'test')) targets.push({ channel: 'email', target: r.email });
+    if (targets.length) {
       await tx.insert(deliveries).values(targets.map((t) => ({ ...t, notificationId: row.id, nextAttemptAt: at, expiresAt }))).onConflictDoNothing();
     }
     return row;
