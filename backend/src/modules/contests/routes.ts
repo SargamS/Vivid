@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, gte, ilike, lte, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/client.js';
-import { contestBookmarks, contests } from '../../db/schema.js';
+import { contestBookmarks, contestParticipation, contests } from '../../db/schema.js';
 import { createRouter, pageQuery, paged, uuidParam } from '../../common/http.js';
 import { notFound } from '../../common/errors.js';
 
@@ -24,7 +24,8 @@ route({
     q: z.string().max(100).optional(),
     from: z.coerce.date().optional(), to: z.coerce.date().optional(),
   }),
-  handler: async ({ query }) => {
+  access: 'optional',
+  handler: async ({ query, auth }) => {
     const now = new Date();
     const where: SQL[] = [eq(contests.cancelled, false)];
     if (query.platform) where.push(eq(contests.platform, query.platform));
@@ -35,10 +36,11 @@ route({
     if (query.from) where.push(gte(contests.startsAt, query.from));
     if (query.to) where.push(lte(contests.startsAt, query.to));
     const cond = and(...where);
-    const rows = await db.select().from(contests).where(cond)
-      .orderBy(query.status === 'completed' ? desc(contests.startsAt) : asc(contests.startsAt), asc(contests.id))
+    const rows = await db.select({ contest: contests, participated: contestParticipation.contestId })
+      .from(contests).leftJoin(contestParticipation, and(eq(contestParticipation.contestId, contests.id), auth ? eq(contestParticipation.userId, auth.userId) : sql`false`))
+      .where(cond).orderBy(query.status === 'completed' ? desc(contests.startsAt) : asc(contests.startsAt), asc(contests.id))
       .limit(query.limit).offset((query.page - 1) * query.limit);
-    return paged(rows.map((c) => withStatus(c, now)), query, await db.$count(contests, cond));
+    return paged(rows.map(({ contest, participated }) => ({ ...withStatus(contest, now), participated: !!participated })), query, await db.$count(contests, cond));
   },
 });
 
