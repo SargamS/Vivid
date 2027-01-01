@@ -39,6 +39,25 @@ function findDeep(value: unknown, keys: string[], depth = 0): unknown {
 }
 const safeAvatar = (value: unknown) => typeof value === 'string' && /^https:\/\//i.test(value) ? value : null;
 
+function parseActivityCalendar(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  const visit = (node: unknown, depth = 0): void => {
+    if (depth > 6 || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
+    }
+    for (const [key, raw] of Object.entries(node as Record<string, unknown>)) {
+      if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(key)) {
+        const count = asNumber(raw);
+        if (count !== null && count >= 0) out[key] = count;
+      } else if (raw && typeof raw === 'object') visit(raw, depth + 1);
+    }
+  };
+  visit(value);
+  return out;
+}
+
 // ---- Codeforces: official public API (at most 1 request per 2 seconds) ----
 const cf = async <T>(method: string): Promise<T> => {
   const r = await getJson<{ status: string; result: T; comment?: string }>(`https://codeforces.com/api/${method}`, { minGapMs: 2100 });
@@ -271,16 +290,53 @@ function findProblemArray(value: unknown, depth = 0): any[] | null {
   return null;
 }
 
+/**
+ * GFG's practice submissions API returns solved records grouped by difficulty
+ * inside `result` (for example School/Basic/Easy/Medium/Hard), rather than one
+ * flat `submissions` array. Walk the response and retain only objects that look
+ * like individual solved-problem records. This intentionally does not treat
+ * aggregate stats or arbitrary nested arrays as submissions.
+ */
+export function extractGfgSubmissionRecords(payload: unknown): SolveRecord[] {
+  const found = new Map<string, SolveRecord>();
+  const visit = (value: unknown, depth = 0): void => {
+    if (depth > 12 || value == null) return;
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+    if (typeof value !== 'object') return;
+    const row = value as Record<string, unknown>;
+    const rawSlug = asString(row.slug, row.problemSlug, row.problem_slug, row.problem_name_slug);
+    const rawUrl = asString(row.questionUrl, row.problemUrl, row.url, row.link, row.problem_url);
+    const slug = rawSlug ?? (rawUrl ? rawUrl.match(/\/problems\/([^/?#]+)/)?.[1] ?? null : null);
+    const hasProblemIdentity = !!slug && (!!asString(row.pname, row.problem_name, row.title, row.name) || !!rawUrl);
+    if (hasProblemIdentity) {
+      const stamp = asNumber(row.user_subtime, row.submittedAt, row.timestamp, row.createdAt);
+      const at = stamp === null ? null : new Date(stamp < 1_000_000_000_000 ? stamp * 1000 : stamp);
+      found.set(slug!, { externalId: slug!, solved: true, at: at && Number.isFinite(at.getTime()) ? at : null });
+      return;
+    }
+    for (const child of Object.values(row)) visit(child, depth + 1);
+  };
+  visit(payload);
+  return [...found.values()];
+}
+
 export const codechef: Adapter = {
   name: 'codechef-public-catalogue', platforms: ['codechef'], official: false, coverage: 'recent',
   configured: () => true,
   async profile(handle) {
-    const payload = asObject(await getJson<unknown>(`https://codechef-stats.tashif.codes/${encodeURIComponent(handle)}/profile`, { minGapMs: 2500 }));
+    const [payloadRaw, heatmapRaw] = await Promise.all([
+      getJson<unknown>(`https://codechef-stats.tashif.codes/profile/${encodeURIComponent(handle)}`, { minGapMs: 2500 }),
+      getJson<unknown>(`https://codechef-stats.tashif.codes/heatmap/${encodeURIComponent(handle)}`, { minGapMs: 2500 }).catch(() => null),
+    ]);
+    const payload = asObject(payloadRaw);
     const nested = asObject(payload.data ?? payload.profile ?? payload);
     const rating = asNumber(nested.rating, nested.currentRating, nested.current_rating);
     const totalSolved = asNumber(nested.totalProblemsSolved, nested.total_problems_solved, nested.problemsSolved, nested.problems_solved);
     if (rating === null && totalSolved === null && !asString(nested.handle, nested.username)) throw new Error('CodeChef public profile response did not contain usable profile fields');
-    return { handle, displayName: asString(nested.name, nested.fullName, nested.username) ?? handle, profileUrl: `https://www.codechef.com/users/${encodeURIComponent(handle)}`, rating, maxRating: asNumber(nested.highestRating, nested.highest_rating, nested.maxRating), rank: asString(nested.globalRank, nested.global_rank, nested.stars), globalRank: asNumber(nested.globalRank, nested.global_rank), totalSolved, contestsParticipated: asNumber(nested.contestsParticipated, nested.contests_participated), source: 'Community CodeChef profile API', coverage: 'partial' as const };
+    return { handle, displayName: asString(nested.name, nested.fullName, nested.username) ?? handle, profileUrl: `https://www.codechef.com/users/${encodeURIComponent(handle)}`, rating, maxRating: asNumber(nested.highestRating, nested.highest_rating, nested.maxRating), rank: asString(nested.globalRank, nested.global_rank, nested.stars), globalRank: asNumber(nested.globalRank, nested.global_rank), totalSolved, contestsParticipated: asNumber(nested.contestsParticipated, nested.contests_participated), activityCalendar: parseActivityCalendar(heatmapRaw), source: 'Community CodeChef profile + public heatmap API', coverage: 'partial' as const };
   },
   async problems() {
     const payload = await getJson<unknown>('https://www.codechef.com/api/list/problems', { minGapMs: 2500 });
@@ -355,65 +411,6 @@ async function fetchGfgPotd(): Promise<ProblemRecord> {
   return { platform: 'geeksforgeeks', externalId: canonicalSlug, title, url, difficulty, rating: null, tags: Array.isArray(row.tags) ? row.tags.map(String) : [] };
 }
 
-/**
- * GFG's practice API has returned several nested shapes over time. Current
- * responses place solved questions under `result` and group them by difficulty
- * (school/basic/easy/medium/hard), each with a `questions` array. Older variants
- * use `data`, `submissions`, or `solvedProblems`. Walk the JSON tree and only
- * accept objects that actually identify a problem by slug or canonical URL.
- */
-export function parseGfgSubmissions(payload: unknown): SolveRecord[] {
-  const root = asObject(payload);
-  const status = asString(root.status)?.toLowerCase();
-  if (status === 'failed' || status === 'error') {
-    throw new Error(asString(root.message, root.error) ?? 'GeeksforGeeks rejected the submissions request');
-  }
-
-  const bySlug = new Map<string, SolveRecord>();
-  const visited = new Set<object>();
-  let recognisedContainer = false;
-
-  const walk = (value: unknown, depth = 0): void => {
-    if (depth > 12 || !value || typeof value !== 'object') return;
-    if (visited.has(value as object)) return;
-    visited.add(value as object);
-
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item, depth + 1);
-      return;
-    }
-
-    const row = value as Record<string, unknown>;
-    const slug = asString(row.slug, row.problem_slug, row.problemSlug, row.problem_name_slug);
-    const rawUrl = asString(row.questionUrl, row.problemUrl, row.url, row.link, row.problem_url);
-    const urlSlug = rawUrl?.match(/\/problems\/([^/?#]+)/i)?.[1];
-    const externalId = slug ?? urlSlug;
-    if (externalId) {
-      const stamp = asNumber(row.user_subtime, row.submittedAt, row.timestamp, row.createdAt);
-      const at = stamp === null ? null : new Date(stamp < 1_000_000_000_000 ? stamp * 1000 : stamp);
-      const key = externalId.toLowerCase();
-      const validAt = at && Number.isFinite(at.getTime()) ? at : null;
-      const previous = bySlug.get(key);
-      if (!previous || (validAt && (!previous.at || validAt < previous.at))) {
-        bySlug.set(key, { externalId, solved: true, at: validAt });
-      }
-    }
-
-    for (const [key, child] of Object.entries(row)) {
-      if (['questions', 'submissions', 'solvedProblems', 'problems'].includes(key) && Array.isArray(child)) recognisedContainer = true;
-      walk(child, depth + 1);
-    }
-  };
-
-  // The current upstream response uses `result`; include the full envelope so
-  // the parser remains compatible with older wrappers and nested difficulty buckets.
-  walk(payload);
-  if (!bySlug.size && !recognisedContainer) {
-    throw new Error('GeeksforGeeks submissions response had no recognised result/questions structure');
-  }
-  return [...bySlug.values()];
-}
-
 export const geeksforgeeks: Adapter = {
   name: 'geeksforgeeks-official-potd', platforms: ['geeksforgeeks'], official: true,
   configured: () => true,
@@ -431,16 +428,17 @@ export const geeksforgeeks: Adapter = {
     return { handle, displayName: asString(profile.fullName, profile.name, profile.userName) ?? handle, avatarUrl: safeAvatar(profile.profilePicture ?? profile.avatar), profileUrl: `https://www.geeksforgeeks.org/user/${encodeURIComponent(handle)}/`, totalSolved, solvedByDifficulty: difficulty as Record<string, number>, rank: asString(stats.instituteRank, profile.instituteRank, profile.rank), contributionPoints: asNumber(stats.codingScore, stats.score, profile.codingScore), contestsParticipated: asNumber(stats.contestsParticipated, stats.contestCount), badges: Array.isArray(profile.badges) ? profile.badges.map(String) : [], source: 'GeeksforGeeks public profile + stats API', coverage: 'partial' as const };
   },
   async submissions(handle) {
-    // Current public practice API returns `result` grouped by difficulty, with
-    // each group's `questions` containing { slug, pname, user_subtime } records.
+    // Current public practice API returns the user's individual solved-problem records.
     const payload = await postJson<unknown>('https://practiceapi.geeksforgeeks.org/api/v1/user/problems/submissions/',
       { handle, requestType: '', year: '', month: '' },
-      { minGapMs: 2500, headers: {
-        origin: 'https://www.geeksforgeeks.org',
-        referer: 'https://www.geeksforgeeks.org/',
-        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      } });
-    return parseGfgSubmissions(payload);
+      { minGapMs: 2500, headers: { origin: 'https://www.geeksforgeeks.org', referer: 'https://www.geeksforgeeks.org/' } });
+    const root = asObject(payload);
+    if (String(root.status ?? '').toLowerCase() === 'failed' || String(root.status ?? '').toLowerCase() === 'error') {
+      throw new Error(asString(root.message, root.error) ?? 'GeeksforGeeks rejected the submissions request');
+    }
+    const records = extractGfgSubmissionRecords(payload);
+    if (!records.length) throw new Error('GeeksforGeeks submissions response contained no individual solved-problem records');
+    return records;
   },
   async officialPotd() { return fetchGfgPotd(); },
   // Keep today's official problem in the shared catalogue as well.
@@ -454,24 +452,15 @@ export const hackerrank: Adapter = {
   name: 'hackerrank-community-catalogue', platforms: ['hackerrank'], official: false, coverage: 'recent',
   configured: () => true,
   async profile(handle) {
-    const payload = asObject(await getJson<unknown>(`https://hackerrank-stats.tashif.codes/${encodeURIComponent(handle)}`, { minGapMs: 2500 }));
+    const [payloadRaw, heatmapRaw] = await Promise.all([
+      getJson<unknown>(`https://hackerrank-stats.tashif.codes/${encodeURIComponent(handle)}`, { minGapMs: 2500 }),
+      getJson<unknown>(`https://hackerrank-stats.tashif.codes/${encodeURIComponent(handle)}/heatmap`, { minGapMs: 2500 }).catch(() => null),
+    ]);
+    const payload = asObject(payloadRaw);
     const nested = asObject(payload.data ?? payload.profile ?? payload);
     const totalSolved = asNumber(nested.totalSolved, nested.total_solved, nested.solved, nested.solvedChallenges);
     if (payload.status === 'error' || (totalSolved === null && !asString(nested.username, nested.name, nested.handle))) throw new Error('HackerRank public profile could not be resolved');
-    return { handle, displayName: asString(nested.name, nested.fullName, nested.username) ?? handle, avatarUrl: safeAvatar(nested.avatar ?? nested.profilePicture), profileUrl: `https://www.hackerrank.com/${encodeURIComponent(handle)}`, rating: asNumber(nested.rating, nested.score), globalRank: asNumber(nested.ranking, nested.rank), totalSolved, contestsParticipated: asNumber(nested.contestsParticipated, nested.contests, nested.contestCount), reputation: asNumber(nested.reputation), contributionPoints: asNumber(nested.contributionPoints), source: 'Community HackerRank Stats API', coverage: 'partial' as const };
-  },
-  async submissions(handle) {
-    const payload = asObject(await getJson<unknown>(`https://hackerrank-stats.tashif.codes/${encodeURIComponent(handle)}/profile`, { minGapMs: 2500 }));
-    const rows = findProblemArray(findDeep(payload, ['recentSubmissions', 'submissions']) ?? payload);
-    if (!rows) throw new Error('HackerRank profile does not expose a parseable recent-submissions list');
-    return rows.flatMap((raw) => {
-      const r = asObject(raw); const slug = asString(r.slug, r.challengeSlug, r.challenge_slug, r.slugName);
-      const status = String(r.status ?? r.result ?? r.verdict ?? '').toLowerCase();
-      if (!slug || !/(accepted|success|passed|solved)/.test(status)) return [];
-      const stamp = asNumber(r.timestamp, r.createdAt, r.submittedAt) ?? Date.now();
-      const at = new Date(stamp < 1_000_000_000_000 ? stamp * 1000 : stamp);
-      return [{ externalId: slug, solved: true, at: Number.isFinite(at.getTime()) ? at : new Date() }];
-    });
+    return { handle, displayName: asString(nested.name, nested.fullName, nested.username) ?? handle, avatarUrl: safeAvatar(nested.avatar ?? nested.profilePicture), profileUrl: `https://www.hackerrank.com/${encodeURIComponent(handle)}`, rating: asNumber(nested.rating, nested.score), globalRank: asNumber(nested.ranking, nested.rank), totalSolved, contestsParticipated: asNumber(nested.contestsParticipated, nested.contests, nested.contestCount), reputation: asNumber(nested.reputation), contributionPoints: asNumber(nested.contributionPoints), activityCalendar: parseActivityCalendar(heatmapRaw), source: 'Community HackerRank profile + public heatmap API', coverage: 'partial' as const };
   },
   async problems() {
     const payload = await getJson<{ tracks?: Array<{ title?: string; name?: string; chapters?: Array<{ title?: string; name?: string; challenges?: Array<{ title?: string; name?: string }> }> }> }>(
