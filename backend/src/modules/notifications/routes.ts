@@ -65,10 +65,32 @@ route({
   handler: async () => ({ enabled: pushEnabled, publicKey: config.VAPID_PUBLIC_KEY ?? null }),
 });
 
-// Restricting hosts stops a subscription being used to make the server call arbitrary URLs.
-const PUSH_HOSTS = ['fcm.googleapis.com', 'push.services.mozilla.com', 'notify.windows.com', 'web.push.apple.com'];
 route({
-  method: 'post', path: '/notifications/push/subscriptions', summary: 'Register a Web Push subscription', access: 'any', status: 201,
+  method: 'get', path: '/notifications/push/status', summary: 'Current account push-notification status', access: 'web',
+  handler: async ({ auth }) => {
+    const [pref] = await db.select({ enabled: preferences.pushNotifications }).from(preferences).where(eq(preferences.userId, auth.userId));
+    const subscriptions = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, auth.userId));
+    return { configured: pushEnabled, enabled: !!pref?.enabled && subscriptions.length > 0, devices: subscriptions.length };
+  },
+});
+
+route({
+  method: 'post', path: '/notifications/push/test', summary: 'Queue a test system notification for this account', access: 'web', limit: { max: 3, minutes: 10 },
+  body: z.object({}),
+  handler: async ({ auth }) => {
+    if (!pushEnabled) throw badRequest('Web Push is not configured on the VIVID server');
+    const [pref] = await db.select({ enabled: preferences.pushNotifications }).from(preferences).where(eq(preferences.userId, auth.userId));
+    const subscriptions = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, auth.userId));
+    if (!pref?.enabled || !subscriptions.length) throw badRequest('Enable desktop notifications on this device first');
+    const notice = await notify({ userId: auth.userId, type: 'reminder', title: 'VIVID test notification', body: 'Your desktop notifications are working.', url: '/', groupKey: 'push-test', dedupeKey: `push-test:${auth.userId}:${Date.now()}` });
+    return { queued: !!notice, devices: subscriptions.length };
+  },
+});
+
+// Restricting hosts stops a subscription being used to make the server call arbitrary URLs.
+const PUSH_HOSTS = ['fcm.googleapis.com', 'push.services.mozilla.com', 'updates.push.services.mozilla.com', 'notify.windows.com', 'web.push.apple.com'];
+route({
+  method: 'post', path: '/notifications/push/subscriptions', summary: 'Register a Web Push subscription', access: 'web', status: 201,
   body: z.object({ endpoint: z.url().max(1000), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) }),
   handler: async ({ auth, body }) => {
     if (!hostAllowed(body.endpoint, PUSH_HOSTS)) throw badRequest('Unknown push service');
@@ -79,7 +101,7 @@ route({
 });
 
 route({
-  method: 'delete', path: '/notifications/push/subscriptions', summary: 'Remove a subscription', access: 'any',
+  method: 'delete', path: '/notifications/push/subscriptions', summary: 'Remove a subscription', access: 'web',
   body: z.object({ endpoint: z.string().max(1000) }),
   handler: async ({ auth, body }) => {
     await db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, auth.userId), eq(pushSubscriptions.endpoint, body.endpoint)));
