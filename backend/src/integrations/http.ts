@@ -56,3 +56,28 @@ export async function postJson<T>(
     }
   }
 }
+
+
+/** GET text/HTML with the same timeout, host spacing, and retry policy as JSON requests. */
+export async function getText(url: string, opts: { minGapMs?: number; headers?: Record<string, string>; retries?: number } = {}): Promise<string> {
+  const { host } = new URL(url);
+  const retries = opts.retries ?? 2;
+  for (let attempt = 0; ; attempt++) {
+    const slot = Math.max(Date.now(), (lastCall.get(host) ?? 0) + (opts.minGapMs ?? 1000));
+    lastCall.set(host, slot);
+    await sleep(slot - Date.now());
+    try {
+      const res = await fetch(url, {
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; VIVID/1.0; +https://vivid-seven-lemon.vercel.app)', accept: 'text/html,application/json;q=0.9,*/*;q=0.8', ...opts.headers },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (res.ok) return await res.text();
+      const err = new Error(`${host} responded ${res.status}`);
+      if (res.status !== 429 && res.status < 500) throw Object.assign(err, { permanent: true });
+      throw err;
+    } catch (e: any) {
+      if (e.permanent || attempt >= retries) throw e;
+      await sleep(2 ** attempt * 2000);
+    }
+  }
+}
