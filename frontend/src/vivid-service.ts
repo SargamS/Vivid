@@ -6,13 +6,13 @@ export const platformURLs: Record<Platform, string> = {
   Topcoder:'https://www.topcoder.com/challenges', Code360:'https://www.naukri.com/code360/contests'
 }
 export const categories = ['Cosmos & Neon','Retro & Playful','City & Architecture','Nature & Earth','Minimal & Professional','Abstract & Experimental','Dark & Monochrome','Pastel & Dreamy','Gaming & Cyber','Warm & Cozy']
-export type Contest = {id:string; title:string; platform:Platform; start:number; duration:number; registration:string}
+export type Contest = {id:string; title:string; platform:Platform; start:number; duration:number; registration:string; participated?:boolean}
 export type Problem = {id:string; title:string; platform:Platform; difficulty:string; tags:string[]; date:number; description:string; url:string}
 export type Theme = {id:string; name:string; category:string; primary:string; secondary:string; bg:string; text:string; font:string; size:number; weight:number; radius:number; editor:string; syntax:string; selection:string; hover:string; border:string; shadow:boolean; gradient:boolean; effect:string; image:string; description:string; light:boolean; featured:boolean; popularity:number; custom?:boolean; published?:boolean; review?:string}
 export type EventItem = {id:string; title:string; start:number; kind:'Event'|'Reminder'; category:string; repeat:string; color:string; enabled:boolean; source?:string}
 export type Notice = {id:string; title:string; body:string; type:string; date:number; read:boolean; target?:string}
 export type Person = {id:string; name:string; email:string; bio:string; avatar:string; role:'Member'|'Admin'; joined:number; suspended:boolean}
-export type Preferences = {mode:string; theme:string; timezone:string; dateFormat:string; timeFormat:string; channels:string[]; noticeTypes:string[]; quietFrom:string; quietTo:string; reminder:string; handles:Partial<Record<Platform,string>>; platforms:Platform[]; privateProfile:boolean; compact:boolean; extensionTheme:string; extensionByPlatform:Partial<Record<Platform,string>>; extensionDisabled:Platform[]}
+export type Preferences = {mode:string; theme:string; timezone:string; dateFormat:string; timeFormat:string; channels:string[]; noticeTypes:string[]; quietFrom:string; quietTo:string; reminder:string; potdTime?:string; handles:Partial<Record<Platform,string>>; platforms:Platform[]; privateProfile:boolean; compact:boolean; extensionTheme:string; extensionByPlatform:Partial<Record<Platform,string>>; extensionDisabled:Platform[]}
 export type Workspace = {
   session:string|null; people:Person[]; contests:Contest[]; problems:Problem[]; themes:Theme[];
   events:EventItem[]; notices:Notice[]; bookmarks:string[]; contestBookmarks:string[]; favorites:string[];
@@ -60,7 +60,7 @@ export function localValue(time:number,timezone:string,seconds=false) {
   return `${date}T${clock}`
 }
 export const id = () => globalThis.crypto.randomUUID()
-export const defaultPrefs:Preferences = {mode:'light',theme:'',timezone:browserZone,dateFormat:'Readable',timeFormat:'12-hour',channels:['In-app'],noticeTypes:[...noticeTypes],quietFrom:'22:00',quietTo:'07:00',reminder:'1 hour before',handles:{Codeforces:'alex_morgan',LeetCode:'alexcodes'},platforms:[...platforms],privateProfile:false,compact:false,extensionTheme:'',extensionByPlatform:{},extensionDisabled:[]}
+export const defaultPrefs:Preferences = {mode:'light',theme:'',timezone:browserZone,dateFormat:'Readable',timeFormat:'12-hour',channels:['In-app'],noticeTypes:[...noticeTypes],quietFrom:'22:00',quietTo:'07:00',reminder:'1 hour before',potdTime:'09:00',handles:{Codeforces:'alex_morgan',LeetCode:'alexcodes'},platforms:[...platforms],privateProfile:false,compact:false,extensionTheme:'',extensionByPlatform:{},extensionDisabled:[]}
 const samples = [
   ['Minimum Window Substring','Hard',['Strings','Sliding Window'],'Find the smallest substring of s containing every character of t, including duplicates.','https://leetcode.com/problems/minimum-window-substring/'],
   ['Watermelon','Easy',['Math'],'Determine whether an even-weight split is possible, with both parts positive.','https://codeforces.com/problemset/problem/4/A'],
