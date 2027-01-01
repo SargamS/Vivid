@@ -164,7 +164,25 @@ export const platformAccounts = pgTable('platform_accounts', {
   platform: platformRef(),
   handle: text('handle').notNull(),
   lastSyncAt: ts('last_sync_at'),
+  lastSyncError: text('last_sync_error'),
+  profileData: jsonb('profile_data').$type<Record<string, unknown>>(),
+  profileSyncAt: ts('profile_sync_at'),
+  profileSyncError: text('profile_sync_error'),
 }, (t) => [primaryKey({ columns: [t.userId, t.platform] })]);
+
+/** Contest activity inferred from a user's public submission history. */
+export const contestParticipation = pgTable('contest_participation', {
+  userId: userRef(),
+  contestId: uuid('contest_id').notNull().references(() => contests.id, { onDelete: 'cascade' }),
+  platform: platformRef(),
+  externalId: text('external_id').notNull(),
+  firstActivityAt: ts('first_activity_at').notNull(),
+  lastActivityAt: ts('last_activity_at').notNull(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.contestId] }),
+  index('contest_participation_user_idx').on(t.userId, t.platform),
+]);
 
 export const progress = pgTable('progress', {
   userId: userRef(),
