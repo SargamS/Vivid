@@ -60,3 +60,12 @@ Existing jobs create contest alerts, POTD reminders, user reminders and announce
 7. Create a test reminder or wait for a scheduled contest/POTD alert; close the VIVID tab and verify delivery while the browser remains running.
 
 Do not describe all eight platforms as having complete submission history: all eight have a backend profile adapter, but problem-level history and contest participation vary by the public data each platform exposes. Third-party community APIs and undocumented endpoints may change or become unavailable.
+
+
+## Eight-platform profile sync clarification (2027-01-02)
+
+All eight supported handles now resolve to a backend profile adapter: LeetCode, Codeforces, CodeChef, AtCoder, GeeksforGeeks, HackerRank, Topcoder and Code360. The sync service resolves profile and submission adapters independently, so a separate activity source can be added without changing profile retrieval.
+
+Profile snapshots are not the same as complete submission history. Individual accepted-problem tracking remains limited to platforms exposing a public submission source. GFG now uses its current public profile/stats routes and the public practice submissions POST endpoint (`/api/v1/user/problems/submissions/`) rather than the legacy `/solved-problems` path. CodeChef, Topcoder and Code360 profile snapshots do not imply that every historical submission is publicly retrievable. HackerRank activity may be incomplete for some accounts.
+
+The automated test asserts that each of the eight platform slugs has a configured profile adapter. A full TypeScript build and live upstream account tests still need to be run in the deployment environment; this workspace could not finish dependency installation, so no clean build is claimed.
