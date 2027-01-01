@@ -21,11 +21,17 @@ export const potdRows = (cond: SQL | undefined, limit: number, offset = 0) => db
   .orderBy(desc(potd.day), asc(potd.platform)).limit(limit).offset(offset);
 
 route({
-  method: 'get', path: '/potd', summary: 'Problems of the day for a date (default: today, UTC)',
+  method: 'get', path: '/potd', summary: "Problems of the day with signed-in user solved status", access: 'optional',
   query: z.object({ date: day.optional(), platform: z.string().max(30).optional() }),
-  handler: async ({ query }) => potdRows(and(
-    eq(potd.day, query.date ?? new Date().toISOString().slice(0, 10)),
-    query.platform ? eq(potd.platform, query.platform) : undefined), 20),
+  handler: async ({ query, auth }) => {
+    const cond = and(eq(potd.day, query.date ?? new Date().toISOString().slice(0, 10)),
+      query.platform ? eq(potd.platform, query.platform) : undefined);
+    const join = and(eq(progress.problemId, problems.id), auth ? eq(progress.userId, auth.userId) : sql`false`);
+    return db.select({ id: potd.id, day: potd.day, kind: potd.kind, platform: potd.platform, problem: problems,
+      progress: { status: progress.status, solvedAt: progress.solvedAt, updatedAt: progress.updatedAt, notes: progress.notes, bookmarked: progress.bookmarked } })
+      .from(potd).innerJoin(problems, eq(problems.id, potd.problemId)).leftJoin(progress, join)
+      .where(cond).orderBy(asc(potd.platform)).limit(20);
+  },
 });
 
 route({
