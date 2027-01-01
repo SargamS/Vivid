@@ -1,22 +1,43 @@
 import { config } from '../config.js';
-import { getJson, postJson } from './http.js';
+import { getJson, getText, postJson } from './http.js';
 
 export interface ContestRecord { platform: string; externalId: string; name: string; url: string; startsAt: Date; endsAt: Date }
 export interface ProblemRecord { platform: string; externalId: string; title: string; url: string; difficulty: string | null; rating: number | null; tags: string[] }
-export interface SolveRecord { externalId: string; solved: boolean; at: Date }
+export interface SolveRecord { externalId: string; solved: boolean; at?: Date | null; contestExternalId?: string }
+export interface ProfileRecord {
+  handle: string; displayName?: string | null; avatarUrl?: string | null; profileUrl: string;
+  rating?: number | null; maxRating?: number | null; rank?: string | null; globalRank?: number | null;
+  totalSolved?: number | null; solvedByDifficulty?: Record<string, number>; contestsParticipated?: number | null;
+  badges?: string[]; reputation?: number | null; contributionPoints?: number | null;
+  activityCalendar?: Record<string, number>; source: string; coverage: 'full' | 'partial';
+}
 
 export interface Adapter {
   name: string;
   platforms: string[];
   official: boolean;
+  coverage?: 'full' | 'recent';
   configured(): boolean;
   contests?(platform: string): Promise<ContestRecord[]>;
   problems?(platform?: string): Promise<ProblemRecord[]>;
   officialPotd?(): Promise<ProblemRecord | null>;
   submissions?(handle: string): Promise<SolveRecord[]>;
+  profile?(handle: string): Promise<ProfileRecord>;
 }
 
 const difficultyOf = (rating: number | null) => (rating === null ? null : rating < 1200 ? 'Easy' : rating < 1900 ? 'Medium' : 'Hard');
+const asObject = (value: unknown): Record<string, any> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, any> : {};
+const asNumber = (...values: unknown[]): number | null => { for (const value of values) { const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value.replace(/[,\s]/g, '')) : NaN; if (Number.isFinite(n)) return n; } return null; };
+const asString = (...values: unknown[]): string | null => { for (const value of values) if (typeof value === 'string' && value.trim()) return value.trim(); return null; };
+function findDeep(value: unknown, keys: string[], depth = 0): unknown {
+  if (depth > 7 || !value || typeof value !== 'object') return undefined;
+  if (Array.isArray(value)) { for (const item of value) { const found = findDeep(item, keys, depth + 1); if (found !== undefined) return found; } return undefined; }
+  const obj = value as Record<string, unknown>;
+  for (const key of keys) if (obj[key] !== undefined && obj[key] !== null) return obj[key];
+  for (const child of Object.values(obj)) { const found = findDeep(child, keys, depth + 1); if (found !== undefined) return found; }
+  return undefined;
+}
+const safeAvatar = (value: unknown) => typeof value === 'string' && /^https:\/\//i.test(value) ? value : null;
 
 // ---- Codeforces: official public API (at most 1 request per 2 seconds) ----
 const cf = async <T>(method: string): Promise<T> => {
@@ -27,7 +48,7 @@ const cf = async <T>(method: string): Promise<T> => {
 type CfProblem = { contestId?: number; index: string; name: string; rating?: number; tags: string[] };
 
 export const codeforces: Adapter = {
-  name: 'codeforces', platforms: ['codeforces'], official: true,
+  name: 'codeforces', platforms: ['codeforces'], official: true, coverage: 'recent',
   configured: () => true,
   async contests() {
     const all = await cf<Array<{ id: number; name: string; phase: string; durationSeconds: number; startTimeSeconds?: number }>>('contest.list?gym=false');
@@ -45,11 +66,19 @@ export const codeforces: Adapter = {
       rating: p.rating ?? null, difficulty: difficultyOf(p.rating ?? null), tags: p.tags,
     }));
   },
+  async profile(handle) {
+    const users = await cf<Array<{ handle: string; firstName?: string; lastName?: string; titlePhoto?: string; avatar?: string; rating?: number; maxRating?: number; rank?: string; maxRank?: string; contribution?: number }>>(`user.info?handles=${encodeURIComponent(handle)}`);
+    const u = users[0];
+    if (!u) throw new Error('Codeforces handle was not found');
+    const history = await cf<Array<unknown>>(`user.rating?handle=${encodeURIComponent(handle)}`);
+    return { handle: u.handle, displayName: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.handle, avatarUrl: safeAvatar(u.titlePhoto) ?? safeAvatar(u.avatar), profileUrl: `https://codeforces.com/profile/${encodeURIComponent(handle)}`, rating: u.rating ?? null, maxRating: u.maxRating ?? null, rank: u.rank ?? null, contestsParticipated: history.length, contributionPoints: u.contribution ?? null, source: 'Codeforces official API', coverage: 'full' as const };
+  },
   async submissions(handle) {
     const r = await cf<Array<{ creationTimeSeconds: number; verdict?: string; problem: CfProblem }>>(
       `user.status?handle=${encodeURIComponent(handle)}&from=1&count=1000`);
     return r.filter((s) => s.problem.contestId).map((s) => ({
       externalId: `${s.problem.contestId}${s.problem.index}`, solved: s.verdict === 'OK', at: new Date(s.creationTimeSeconds * 1000),
+      contestExternalId: String(s.problem.contestId),
     }));
   },
 };
@@ -108,6 +137,20 @@ export const topcoderArchive: Adapter = {
   },
 };
 
+export const topcoderProfile: Adapter = {
+  name: 'topcoder-public-member-api', platforms: ['topcoder'], official: false, configured: () => true,
+  async profile(handle) {
+    const payload = await getJson<unknown>(`https://api.topcoder.com/v6/members/${encodeURIComponent(handle)}`, { minGapMs: 2000 });
+    const root = Array.isArray(payload) ? asObject(payload[0]) : asObject(payload);
+    const rawMember = root.member ?? root.result ?? root.data ?? root.content ?? root;
+    const member = Array.isArray(rawMember) ? asObject(rawMember[0]) : asObject(rawMember);
+    const ratingBlock = asObject(member.stats ?? member.rating ?? member);
+    const resolved = asString(member.handle, member.username, member.userName);
+    if (!resolved) throw new Error('Topcoder public member API did not resolve this handle');
+    return { handle: resolved, displayName: asString(member.firstName, member.name) ?? resolved, avatarUrl: safeAvatar(member.photoURL ?? member.avatar), profileUrl: `https://www.topcoder.com/members/${encodeURIComponent(handle)}`, rating: asNumber(ratingBlock.rating, ratingBlock.currentRating, member.rating), maxRating: asNumber(ratingBlock.maxRating, member.maxRating), rank: asString(ratingBlock.rank, member.rank), globalRank: asNumber(ratingBlock.rank, member.rank), contestsParticipated: asNumber(ratingBlock.contests, member.contestsParticipated), totalSolved: null, source: 'Topcoder public Member API', coverage: 'partial' as const };
+  },
+};
+
 // ---- LeetCode: public, undocumented GraphQL problem catalogue ----
 // This endpoint is not a supported public API. Keep requests anonymous, small,
 // rate-limited, and fail closed if LeetCode changes its response shape.
@@ -128,7 +171,7 @@ type LeetCodeQuestion = {
 };
 
 export const leetcode: Adapter = {
-  name: 'leetcode-public-graphql', platforms: ['leetcode'], official: false,
+  name: 'leetcode-public-graphql', platforms: ['leetcode'], official: false, coverage: 'recent',
   configured: () => true,
   async officialPotd() {
     const payload = await postJson<{ data?: { activeDailyCodingChallengeQuestion?: { date?: string; link?: string; question?: { questionFrontendId?: string; title?: string; titleSlug?: string; difficulty?: string; topicTags?: Array<{ name?: string }> } } }; errors?: Array<{ message?: string }> }>(
@@ -142,6 +185,36 @@ export const leetcode: Adapter = {
     if (!q?.titleSlug || !q.title || !q.questionFrontendId) throw new Error('LeetCode daily-question response was incomplete');
     const difficulty = ['Easy', 'Medium', 'Hard'].includes(String(q.difficulty)) ? String(q.difficulty) : null;
     return { platform: 'leetcode', externalId: q.titleSlug, title: q.title, url: daily?.link?.startsWith('https://leetcode.com/') ? daily.link : `https://leetcode.com/problems/${encodeURIComponent(q.titleSlug)}/`, difficulty, rating: null, tags: (q.topicTags ?? []).map((t) => String(t.name ?? '').trim()).filter(Boolean) };
+  },
+  async profile(handle) {
+    const payload = await postJson<{ data?: { matchedUser?: { username?: string; profile?: { realName?: string; userAvatar?: string; ranking?: number; reputation?: number }; submitStats?: { acSubmissionNum?: Array<{ difficulty?: string; count?: number }> }; userContestRanking?: { rating?: number; globalRanking?: number; attendedContestsCount?: number; topPercentage?: number } | null } }; errors?: Array<{ message?: string }> }>(
+      'https://leetcode.com/graphql/',
+      { query: 'query vividProfile($username: String!) { matchedUser(username: $username) { username profile { realName userAvatar ranking reputation } submitStats { acSubmissionNum { difficulty count } } userContestRanking { rating globalRanking attendedContestsCount topPercentage } } }', variables: { username: handle } },
+      { minGapMs: 1500, headers: { referer: `https://leetcode.com/u/${encodeURIComponent(handle)}/` } },
+    );
+    if (payload.errors?.length) throw new Error(`LeetCode profile: ${payload.errors[0]?.message ?? 'query failed'}`);
+    const u = payload.data?.matchedUser; if (!u) throw new Error('LeetCode username was not found or its profile is private');
+    const counts = u.submitStats?.acSubmissionNum ?? [];
+    const byDifficulty = Object.fromEntries(counts.map((x) => [String(x.difficulty ?? 'All'), Number(x.count ?? 0)]));
+    const total = counts.find((x) => x.difficulty === 'All')?.count ?? counts.reduce((n, x) => n + Number(x.count ?? 0), 0);
+    return { handle: u.username ?? handle, displayName: u.profile?.realName || handle, avatarUrl: safeAvatar(u.profile?.userAvatar), profileUrl: `https://leetcode.com/u/${encodeURIComponent(handle)}/`, rating: u.userContestRanking?.rating ?? null, globalRank: u.userContestRanking?.globalRanking ?? null, totalSolved: Number(total), solvedByDifficulty: byDifficulty, contestsParticipated: u.userContestRanking?.attendedContestsCount ?? null, reputation: u.profile?.reputation ?? null, source: 'LeetCode public GraphQL endpoint (undocumented)', coverage: 'partial' as const };
+  },
+  async submissions(handle) {
+    // LeetCode exposes this anonymous profile query, but it is undocumented and
+    // returns only the latest 20 accepted submissions. We deliberately label
+    // this as partial coverage rather than treating it as complete history.
+    const payload = await postJson<{ data?: { recentAcSubmissionList?: Array<{ titleSlug?: string; timestamp?: string }> }; errors?: Array<{ message?: string }> }>(
+      'https://leetcode.com/graphql/',
+      { query: 'query recentAccepted($username: String!, $limit: Int!) { recentAcSubmissionList(username: $username, limit: $limit) { titleSlug timestamp } }', variables: { username: handle, limit: 20 } },
+      { minGapMs: 1500, headers: { referer: `https://leetcode.com/u/${encodeURIComponent(handle)}/` } },
+    );
+    if (payload.errors?.length) throw new Error(`LeetCode submissions: ${payload.errors[0]?.message ?? 'query failed'}`);
+    const rows = payload.data?.recentAcSubmissionList;
+    if (!Array.isArray(rows)) throw new Error('LeetCode profile returned no public accepted-submission history');
+    return rows.filter((row) => !!row.titleSlug).map((row) => ({
+      externalId: String(row.titleSlug), solved: true,
+      at: new Date(Number(row.timestamp ?? 0) * 1000),
+    })).filter((row) => Number.isFinite(row.at.getTime()));
   },
   async problems() {
     const out: ProblemRecord[] = [];
@@ -201,6 +274,14 @@ function findProblemArray(value: unknown, depth = 0): any[] | null {
 export const codechef: Adapter = {
   name: 'codechef-public-catalogue', platforms: ['codechef'], official: false,
   configured: () => true,
+  async profile(handle) {
+    const payload = asObject(await getJson<unknown>(`https://codechef-stats.tashif.codes/profile/${encodeURIComponent(handle)}`, { minGapMs: 2500 }));
+    const nested = asObject(payload.data ?? payload.profile ?? payload);
+    const rating = asNumber(nested.rating, nested.currentRating, nested.current_rating);
+    const totalSolved = asNumber(nested.totalProblemsSolved, nested.total_problems_solved, nested.problemsSolved, nested.problems_solved);
+    if (rating === null && totalSolved === null && !asString(nested.handle, nested.username)) throw new Error('CodeChef public profile response did not contain usable profile fields');
+    return { handle, displayName: asString(nested.name, nested.fullName, nested.username) ?? handle, profileUrl: `https://www.codechef.com/users/${encodeURIComponent(handle)}`, rating, maxRating: asNumber(nested.highestRating, nested.highest_rating, nested.maxRating), rank: asString(nested.globalRank, nested.global_rank, nested.stars), globalRank: asNumber(nested.globalRank, nested.global_rank), totalSolved, contestsParticipated: asNumber(nested.contestsParticipated, nested.contests_participated), source: 'Community CodeChef profile API', coverage: 'partial' as const };
+  },
   async problems() {
     const payload = await getJson<unknown>('https://www.codechef.com/api/list/problems', { minGapMs: 2500 });
     const rows = findProblemArray(payload);
@@ -270,12 +351,30 @@ async function fetchGfgPotd(): Promise<ProblemRecord> {
   const difficulty = rawDifficulty === 'basic' || rawDifficulty === 'easy' ? 'Easy'
     : rawDifficulty === 'medium' ? 'Medium' : rawDifficulty === 'hard' ? 'Hard' : null;
   if (!/^https:\/\/www\.geeksforgeeks\.org\/problems\//i.test(url)) throw new Error('GeeksforGeeks POTD returned an unexpected problem URL');
-  return { platform: 'geeksforgeeks', externalId: id, title, url, difficulty, rating: null, tags: Array.isArray(row.tags) ? row.tags.map(String) : [] };
+  const canonicalSlug = slug || url.match(/\/problems\/([^/?#]+)/)?.[1] || id;
+  return { platform: 'geeksforgeeks', externalId: canonicalSlug, title, url, difficulty, rating: null, tags: Array.isArray(row.tags) ? row.tags.map(String) : [] };
 }
 
 export const geeksforgeeks: Adapter = {
   name: 'geeksforgeeks-official-potd', platforms: ['geeksforgeeks'], official: true,
   configured: () => true,
+  async profile(handle) {
+    const payload = asObject(await getJson<unknown>(`https://gfg-stats.tashif.codes/${encodeURIComponent(handle)}`, { minGapMs: 2500 }));
+    const nested = asObject(payload.data ?? payload.profile ?? payload);
+    const totalSolved = asNumber(nested.totalProblemsSolved, nested.totalSolved, nested.total_problems_solved);
+    if (totalSolved === null && !asString(nested.userName, nested.username, nested.fullName)) throw new Error('GeeksforGeeks public profile API returned no usable statistics');
+    return { handle, displayName: asString(nested.fullName, nested.name, nested.userName) ?? handle, avatarUrl: safeAvatar(nested.profilePicture ?? nested.avatar), profileUrl: `https://www.geeksforgeeks.org/user/${encodeURIComponent(handle)}/`, totalSolved, solvedByDifficulty: asObject(nested.problemsByDifficulty ?? nested.solvedByDifficulty) as Record<string, number>, rank: asString(nested.instituteRank, nested.rank), contributionPoints: asNumber(nested.codingScore, nested.score), contestsParticipated: asNumber(nested.contestsParticipated, nested.contestCount), source: 'Community GeeksforGeeks Stats API', coverage: 'partial' as const };
+  },
+  async submissions(handle) {
+    const payload = await getJson<unknown>(`https://gfg-stats.tashif.codes/${encodeURIComponent(handle)}/solved-problems`, { minGapMs: 2500 });
+    const rows = findProblemArray(payload); if (!rows) throw new Error('GeeksforGeeks solved-problems response had an unexpected format');
+    return rows.flatMap((raw) => {
+      const r = asObject(raw); const rawUrl = asString(r.questionUrl, r.problemUrl, r.url, r.link);
+      const slug = asString(r.slug, r.problemSlug, r.problem_slug) ?? (rawUrl ? rawUrl.match(/\/problems\/([^/?#]+)/)?.[1] : null);
+      if (!slug) return [];
+      return [{ externalId: slug, solved: true, at: null }];
+    });
+  },
   async officialPotd() { return fetchGfgPotd(); },
   // Keep today's official problem in the shared catalogue as well.
   async problems() { return [await fetchGfgPotd()]; },
@@ -287,6 +386,26 @@ export const geeksforgeeks: Adapter = {
 export const hackerrank: Adapter = {
   name: 'hackerrank-community-catalogue', platforms: ['hackerrank'], official: false,
   configured: () => true,
+  async profile(handle) {
+    const payload = asObject(await getJson<unknown>(`https://hackerrank-stats.tashif.codes/${encodeURIComponent(handle)}`, { minGapMs: 2500 }));
+    const nested = asObject(payload.data ?? payload.profile ?? payload);
+    const totalSolved = asNumber(nested.totalSolved, nested.total_solved, nested.solved, nested.solvedChallenges);
+    if (payload.status === 'error' || (totalSolved === null && !asString(nested.username, nested.name, nested.handle))) throw new Error('HackerRank public profile could not be resolved');
+    return { handle, displayName: asString(nested.name, nested.fullName, nested.username) ?? handle, avatarUrl: safeAvatar(nested.avatar ?? nested.profilePicture), profileUrl: `https://www.hackerrank.com/${encodeURIComponent(handle)}`, rating: asNumber(nested.rating, nested.score), globalRank: asNumber(nested.ranking, nested.rank), totalSolved, contestsParticipated: asNumber(nested.contestsParticipated, nested.contests, nested.contestCount), reputation: asNumber(nested.reputation), contributionPoints: asNumber(nested.contributionPoints), source: 'Community HackerRank Stats API', coverage: 'partial' as const };
+  },
+  async submissions(handle) {
+    const payload = asObject(await getJson<unknown>(`https://hackerrank-stats.tashif.codes/${encodeURIComponent(handle)}/profile`, { minGapMs: 2500 }));
+    const rows = findProblemArray(findDeep(payload, ['recentSubmissions', 'submissions']) ?? payload);
+    if (!rows) throw new Error('HackerRank profile does not expose a parseable recent-submissions list');
+    return rows.flatMap((raw) => {
+      const r = asObject(raw); const slug = asString(r.slug, r.challengeSlug, r.challenge_slug, r.slugName);
+      const status = String(r.status ?? r.result ?? r.verdict ?? '').toLowerCase();
+      if (!slug || !/(accepted|success|passed|solved)/.test(status)) return [];
+      const stamp = asNumber(r.timestamp, r.createdAt, r.submittedAt) ?? Date.now();
+      const at = new Date(stamp < 1_000_000_000_000 ? stamp * 1000 : stamp);
+      return [{ externalId: slug, solved: true, at: Number.isFinite(at.getTime()) ? at : new Date() }];
+    });
+  },
   async problems() {
     const payload = await getJson<{ tracks?: Array<{ title?: string; name?: string; chapters?: Array<{ title?: string; name?: string; challenges?: Array<{ title?: string; name?: string }> }> }> }>(
       'https://raw.githubusercontent.com/yznpku/HackerRank/master/challenges.json', { minGapMs: 3000 });
@@ -308,6 +427,13 @@ const AC = 'https://kenkoooo.com/atcoder';
 export const atcoderProblems: Adapter = {
   name: 'atcoder-problems', platforms: ['atcoder'], official: false,
   configured: () => config.ENABLE_ATCODER_PROBLEMS,
+  async profile(handle) {
+    const history = await getJson<Array<{ IsRated?: boolean; Place?: number; OldRating?: number; NewRating?: number; EndTime?: string; ContestScreenName?: string }>>(`https://atcoder.jp/users/${encodeURIComponent(handle)}/history/json`, { minGapMs: 1500 });
+    if (!Array.isArray(history)) throw new Error('AtCoder profile history response was invalid');
+    const rated = history.filter((x) => x.IsRated && Number.isFinite(Number(x.NewRating)));
+    const ratings = rated.map((x) => Number(x.NewRating));
+    return { handle, displayName: handle, profileUrl: `https://atcoder.jp/users/${encodeURIComponent(handle)}`, rating: ratings.at(-1) ?? null, maxRating: ratings.length ? Math.max(...ratings) : null, rank: null, contestsParticipated: history.length, totalSolved: null, source: 'AtCoder public rating-history endpoint + AtCoder Problems API', coverage: 'partial' as const };
+  },
   async problems() {
     const list = await getJson<Array<{ id: string; contest_id: string; title: string }>>(`${AC}/resources/problems.json`, { minGapMs: 1500 });
     const models = await getJson<Record<string, { difficulty?: number }>>(`${AC}/resources/problem-models.json`, { minGapMs: 1500 });
@@ -318,13 +444,43 @@ export const atcoderProblems: Adapter = {
     });
   },
   async submissions(handle) {
-    const r = await getJson<Array<{ problem_id: string; result: string; epoch_second: number }>>(
-      `${AC}/atcoder-api/v3/user/submissions?user=${encodeURIComponent(handle)}&from_second=0`, { minGapMs: 1500 });
-    return r.map((s) => ({ externalId: s.problem_id, solved: s.result === 'AC', at: new Date(s.epoch_second * 1000) }));
+    const all: Array<{ problem_id: string; result: string; epoch_second: number }> = [];
+    let from = 0;
+    for (let page = 0; page < 100; page++) {
+      const rows = await getJson<Array<{ problem_id: string; result: string; epoch_second: number }>>(
+        `${AC}/atcoder-api/v3/user/submissions?user=${encodeURIComponent(handle)}&from_second=${from}`, { minGapMs: 1500 });
+      if (!Array.isArray(rows)) throw new Error('AtCoder submissions response was invalid');
+      all.push(...rows);
+      if (rows.length < 500) break;
+      const maxTime = Math.max(...rows.map((x) => Number(x.epoch_second) || 0));
+      if (maxTime < from || maxTime === 0) break;
+      from = maxTime + 1;
+      if (page === 99) throw new Error('AtCoder submission history exceeded the safe 50,000-record sync limit');
+    }
+    return all.map((s) => ({ externalId: s.problem_id, solved: s.result === 'AC', at: new Date(s.epoch_second * 1000), contestExternalId: s.problem_id.match(/^([a-z]+\d+)_/i)?.[1] }));
   },
 };
 
-export const adapters: Adapter[] = [codeforces, clist, topcoderArchive, atcoderProblems, leetcode, codechef, geeksforgeeks, hackerrank];
+// ---- Code360: public profile page extraction. No private/session API is used. ----
+export const code360Profile: Adapter = {
+  name: 'code360-public-profile-page', platforms: ['code360'], official: false,
+  configured: () => true,
+  async profile(handle) {
+    const url = `https://www.naukri.com/code360/profile/${encodeURIComponent(handle)}`;
+    const html = await getText(url, { minGapMs: 2500, headers: { referer: 'https://www.naukri.com/code360/' } });
+    const jsonLd = [...html.matchAll(/<script[^>]+type=[\"']application\/ld\+json[\"'][^>]*>([\s\S]*?)<\/script>/gi)].map((m) => { try { return JSON.parse(m[1]); } catch { return null; } }).filter(Boolean);
+    const next = html.match(/<script[^>]+id=[\"']__NEXT_DATA__[\"'][^>]*>([\s\S]*?)<\/script>/i);
+    let state: unknown = jsonLd; if (next) { try { state = [state, JSON.parse(next[1])]; } catch { /* use JSON-LD only */ } }
+    const totalSolved = asNumber(findDeep(state, ['totalSolved', 'totalProblemsSolved', 'problemsSolved', 'solvedCount']));
+    const rating = asNumber(findDeep(state, ['rating', 'codingScore', 'currentRating']));
+    const displayName = asString(findDeep(state, ['name', 'fullName', 'displayName', 'userName'])) ?? handle;
+    const avatarUrl = safeAvatar(findDeep(state, ['avatar', 'avatarUrl', 'profilePicture', 'image']));
+    if (totalSolved === null && rating === null && state === jsonLd && !jsonLd.length) throw new Error('Code360 profile page did not expose public structured profile data');
+    return { handle, displayName, avatarUrl, profileUrl: url, rating, maxRating: asNumber(findDeep(state, ['maxRating', 'highestRating'])), rank: asString(findDeep(state, ['rank', 'globalRank'])), globalRank: asNumber(findDeep(state, ['globalRank', 'rank'])), totalSolved, contestsParticipated: asNumber(findDeep(state, ['contestsParticipated', 'contestCount'])), source: 'Code360 public profile page', coverage: 'partial' as const };
+  },
+};
+
+export const adapters: Adapter[] = [codeforces, clist, topcoderArchive, topcoderProfile, atcoderProblems, leetcode, codechef, geeksforgeeks, hackerrank, code360Profile];
 
 export const PLATFORMS = [
   { slug: 'codeforces', name: 'Codeforces', url: 'https://codeforces.com', hosts: ['codeforces.com'] },
@@ -346,13 +502,14 @@ export const hostAllowed = (url: string, hosts: string[]) => {
 
 /** What actually works for a platform with the current configuration. */
 export function capabilities(platform: string) {
-  const find = (fn: 'contests' | 'problems' | 'submissions') => {
+  const find = (fn: 'contests' | 'problems' | 'submissions' | 'profile') => {
     const a = adapters.find((x) => x.platforms.includes(platform) && x[fn]);
     if (!a) return { status: 'manual_only' as const, source: null };
-    return { status: a.configured() ? 'automatic' as const : 'needs_configuration' as const, source: a.name, official: a.official };
+    return { status: a.configured() ? 'automatic' as const : 'needs_configuration' as const, source: a.name, official: a.official, coverage: a.coverage ?? 'partial' as const };
   };
   return {
-    contests: find('contests'), problemCatalogue: find('problems'), solvedSync: find('submissions'),
+    contests: find('contests'), problemCatalogue: find('problems'), profileSync: find('profile'), solvedSync: find('submissions'),
+    contestParticipation: ['codeforces', 'atcoder'].includes(platform) ? find('submissions') : { status: 'manual_only' as const, source: null },
     officialPotd: (() => { const a = adapters.find((x) => x.platforms.includes(platform) && x.officialPotd); return a ? { status: a.configured() ? 'automatic' as const : 'needs_configuration' as const, source: a.name } : { status: 'manual_only' as const, source: null }; })(),
     vividPick: find('problems'),
   };
