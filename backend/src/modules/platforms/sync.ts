@@ -107,14 +107,19 @@ export async function applySolves(userId: string, platform: string, solves: Solv
 
 export async function syncAccount(userId: string, platform: string) {
   const [acc] = await db.select().from(platformAccounts).where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
-  const a = adapters.find((x) => x.platforms.includes(platform) && (x.profile || x.submissions) && x.configured());
-  if (!acc || !a) throw badRequest('No linked account or no public profile sync source for this platform');
+  if (!acc) throw badRequest('No linked account for this platform');
+
+  // Profile and submission sources are resolved independently. This matters when
+  // a platform has separate public services for profile statistics and activity.
+  const profileAdapter = adapters.find((x) => x.platforms.includes(platform) && x.profile && x.configured());
+  const submissionAdapter = adapters.find((x) => x.platforms.includes(platform) && x.submissions && x.configured());
+  if (!profileAdapter && !submissionAdapter) throw badRequest('No public profile or activity sync source is available for this platform');
 
   let profileSynced = false;
   let profileError: string | null = null;
-  if (a.profile) {
+  if (profileAdapter?.profile) {
     try {
-      const profile = await a.profile(acc.handle);
+      const profile = await profileAdapter.profile(acc.handle);
       await db.update(platformAccounts).set({ profileData: profile as unknown as Record<string, unknown>, profileSyncAt: new Date(), profileSyncError: null })
         .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
       profileSynced = true;
@@ -128,34 +133,37 @@ export async function syncAccount(userId: string, platform: string) {
   let matched = 0;
   let contestsMatched = 0;
   let submissionError: string | null = null;
-  try {
-    const submissions = a.submissions ? await a.submissions(acc.handle) : [];
-    matched = await applySolves(userId, platform, submissions);
-    const activity = new Map<string, Date[]>();
-    for (const item of submissions) if (item.contestExternalId && item.at) {
-      const list = activity.get(item.contestExternalId) ?? [];
-      list.push(item.at);
-      activity.set(item.contestExternalId, list);
+  let activityAvailable = false;
+  if (submissionAdapter?.submissions) {
+    try {
+      const submissions = await submissionAdapter.submissions(acc.handle);
+      activityAvailable = true;
+      matched = await applySolves(userId, platform, submissions);
+      const activity = new Map<string, Date[]>();
+      for (const item of submissions) if (item.contestExternalId && item.at) {
+        const list = activity.get(item.contestExternalId) ?? [];
+        list.push(item.at);
+        activity.set(item.contestExternalId, list);
+      }
+      for (const [externalId, dates] of activity) {
+        const [contest] = await db.select({ id: contests.id }).from(contests)
+          .where(and(eq(contests.platform, platform), eq(contests.externalId, externalId)));
+        const [matchedByUrl] = contest ? [contest] : await db.select({ id: contests.id }).from(contests)
+          .where(and(eq(contests.platform, platform), like(contests.url, `%/contests/${externalId}%`))).limit(1);
+        const resolvedContest = contest ?? matchedByUrl;
+        if (!resolvedContest) continue;
+        const firstActivityAt = new Date(Math.min(...dates.map(Number)));
+        const lastActivityAt = new Date(Math.max(...dates.map(Number)));
+        await db.insert(contestParticipation).values({ userId, contestId: resolvedContest.id, platform, externalId, firstActivityAt, lastActivityAt })
+          .onConflictDoUpdate({ target: [contestParticipation.userId, contestParticipation.contestId], set: { firstActivityAt, lastActivityAt, updatedAt: new Date() } });
+        contestsMatched++;
+      }
+    } catch (error) {
+      submissionError = String((error as Error)?.message ?? error).slice(0, 300);
     }
-    for (const [externalId, dates] of activity) {
-      const [contest] = await db.select({ id: contests.id }).from(contests)
-        .where(and(eq(contests.platform, platform), eq(contests.externalId, externalId)));
-      const [matchedByUrl] = contest ? [contest] : await db.select({ id: contests.id }).from(contests)
-        .where(and(eq(contests.platform, platform), like(contests.url, `%/contests/${externalId}%`))).limit(1);
-      const resolvedContest = contest ?? matchedByUrl;
-      if (!resolvedContest) continue;
-      const firstActivityAt = new Date(Math.min(...dates.map(Number)));
-      const lastActivityAt = new Date(Math.max(...dates.map(Number)));
-      await db.insert(contestParticipation).values({ userId, contestId: resolvedContest.id, platform, externalId, firstActivityAt, lastActivityAt })
-        .onConflictDoUpdate({ target: [contestParticipation.userId, contestParticipation.contestId], set: { firstActivityAt, lastActivityAt, updatedAt: new Date() } });
-      contestsMatched++;
-    }
-  } catch (error) {
-    submissionError = String((error as Error)?.message ?? error).slice(0, 300);
   }
 
-  const activitySynced = !!a.submissions && !submissionError;
-  if (!profileSynced && !activitySynced) {
+  if (!profileSynced && !activityAvailable) {
     const message = [profileError, submissionError].filter(Boolean).join('; ') || 'No public profile or activity data was returned';
     await db.update(platformAccounts).set({ lastSyncError: message.slice(0, 300) })
       .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
@@ -165,5 +173,9 @@ export async function syncAccount(userId: string, platform: string) {
   const syncedAt = new Date();
   await db.update(platformAccounts).set({ lastSyncAt: syncedAt, lastSyncError: submissionError })
     .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
-  return { matched, contestsMatched, profileSynced, profileError, submissionError, syncedAt };
+  return {
+    platform, profileSynced, profileSource: profileAdapter?.name ?? null, profileError,
+    activityAvailable, activitySource: submissionAdapter?.name ?? null, submissionError,
+    matched, contestsMatched, syncedAt,
+  };
 }
