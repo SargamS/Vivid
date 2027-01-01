@@ -272,10 +272,10 @@ function findProblemArray(value: unknown, depth = 0): any[] | null {
 }
 
 export const codechef: Adapter = {
-  name: 'codechef-public-catalogue', platforms: ['codechef'], official: false,
+  name: 'codechef-public-catalogue', platforms: ['codechef'], official: false, coverage: 'recent',
   configured: () => true,
   async profile(handle) {
-    const payload = asObject(await getJson<unknown>(`https://codechef-stats.tashif.codes/profile/${encodeURIComponent(handle)}`, { minGapMs: 2500 }));
+    const payload = asObject(await getJson<unknown>(`https://codechef-stats.tashif.codes/${encodeURIComponent(handle)}/profile`, { minGapMs: 2500 }));
     const nested = asObject(payload.data ?? payload.profile ?? payload);
     const rating = asNumber(nested.rating, nested.currentRating, nested.current_rating);
     const totalSolved = asNumber(nested.totalProblemsSolved, nested.total_problems_solved, nested.problemsSolved, nested.problems_solved);
@@ -359,20 +359,33 @@ export const geeksforgeeks: Adapter = {
   name: 'geeksforgeeks-official-potd', platforms: ['geeksforgeeks'], official: true,
   configured: () => true,
   async profile(handle) {
-    const payload = asObject(await getJson<unknown>(`https://gfg-stats.tashif.codes/${encodeURIComponent(handle)}`, { minGapMs: 2500 }));
-    const nested = asObject(payload.data ?? payload.profile ?? payload);
-    const totalSolved = asNumber(nested.totalProblemsSolved, nested.totalSolved, nested.total_problems_solved);
-    if (totalSolved === null && !asString(nested.userName, nested.username, nested.fullName)) throw new Error('GeeksforGeeks public profile API returned no usable statistics');
-    return { handle, displayName: asString(nested.fullName, nested.name, nested.userName) ?? handle, avatarUrl: safeAvatar(nested.profilePicture ?? nested.avatar), profileUrl: `https://www.geeksforgeeks.org/user/${encodeURIComponent(handle)}/`, totalSolved, solvedByDifficulty: asObject(nested.problemsByDifficulty ?? nested.solvedByDifficulty) as Record<string, number>, rank: asString(nested.instituteRank, nested.rank), contributionPoints: asNumber(nested.codingScore, nested.score), contestsParticipated: asNumber(nested.contestsParticipated, nested.contestCount), source: 'Community GeeksforGeeks Stats API', coverage: 'partial' as const };
+    // Canonical profile and stats routes; the bare /{username} route is legacy.
+    const [profilePayload, statsPayload] = await Promise.all([
+      getJson<unknown>(`https://gfg-stats.tashif.codes/${encodeURIComponent(handle)}/profile`, { minGapMs: 2500 }),
+      getJson<unknown>(`https://gfg-stats.tashif.codes/${encodeURIComponent(handle)}/stats`, { minGapMs: 2500 }),
+    ]);
+    const profile = asObject(asObject(profilePayload).data ?? asObject(profilePayload).profile ?? profilePayload);
+    const stats = asObject(asObject(statsPayload).data ?? asObject(statsPayload).stats ?? statsPayload);
+    const totalSolved = asNumber(stats.totalProblemsSolved, stats.totalSolved, stats.total_problems_solved, profile.totalProblemsSolved);
+    const difficulty = asObject(stats.solvedStats ?? stats.problemsByDifficulty ?? stats.solvedByDifficulty);
+    if (totalSolved === null && !asString(profile.userName, profile.username, profile.fullName)) throw new Error('GeeksforGeeks public profile API returned no usable statistics');
+    return { handle, displayName: asString(profile.fullName, profile.name, profile.userName) ?? handle, avatarUrl: safeAvatar(profile.profilePicture ?? profile.avatar), profileUrl: `https://www.geeksforgeeks.org/user/${encodeURIComponent(handle)}/`, totalSolved, solvedByDifficulty: difficulty as Record<string, number>, rank: asString(stats.instituteRank, profile.instituteRank, profile.rank), contributionPoints: asNumber(stats.codingScore, stats.score, profile.codingScore), contestsParticipated: asNumber(stats.contestsParticipated, stats.contestCount), badges: Array.isArray(profile.badges) ? profile.badges.map(String) : [], source: 'GeeksforGeeks public profile + stats API', coverage: 'partial' as const };
   },
   async submissions(handle) {
-    const payload = await getJson<unknown>(`https://gfg-stats.tashif.codes/${encodeURIComponent(handle)}/solved-problems`, { minGapMs: 2500 });
-    const rows = findProblemArray(payload); if (!rows) throw new Error('GeeksforGeeks solved-problems response had an unexpected format');
+    // Current public practice API returns the user's individual solved-problem records.
+    const payload = await postJson<unknown>('https://practiceapi.geeksforgeeks.org/api/v1/user/problems/submissions/',
+      { handle, requestType: '', year: '', month: '' },
+      { minGapMs: 2500, headers: { origin: 'https://www.geeksforgeeks.org', referer: 'https://www.geeksforgeeks.org/' } });
+    const rows = findProblemArray(findDeep(payload, ['submissions', 'solvedProblems', 'problems', 'data']) ?? payload);
+    if (!rows) throw new Error('GeeksforGeeks individual submissions endpoint returned an unexpected format');
     return rows.flatMap((raw) => {
-      const r = asObject(raw); const rawUrl = asString(r.questionUrl, r.problemUrl, r.url, r.link);
-      const slug = asString(r.slug, r.problemSlug, r.problem_slug) ?? (rawUrl ? rawUrl.match(/\/problems\/([^/?#]+)/)?.[1] : null);
+      const r = asObject(raw);
+      const rawUrl = asString(r.questionUrl, r.problemUrl, r.url, r.link, r.problem_url);
+      const slug = asString(r.slug, r.problemSlug, r.problem_slug, r.problem_name_slug) ?? (rawUrl ? rawUrl.match(/\/problems\/([^/?#]+)/)?.[1] : null);
       if (!slug) return [];
-      return [{ externalId: slug, solved: true, at: null }];
+      const stamp = asNumber(r.user_subtime, r.submittedAt, r.timestamp, r.createdAt);
+      const at = stamp === null ? null : new Date(stamp < 1_000_000_000_000 ? stamp * 1000 : stamp);
+      return [{ externalId: slug, solved: true, at: at && Number.isFinite(at.getTime()) ? at : null }];
     });
   },
   async officialPotd() { return fetchGfgPotd(); },
@@ -384,7 +397,7 @@ export const geeksforgeeks: Adapter = {
 // The catalogue contains titles/slugs but no trustworthy difficulty labels.
 // Unknown difficulty remains null; VIVID may still select from this catalogue.
 export const hackerrank: Adapter = {
-  name: 'hackerrank-community-catalogue', platforms: ['hackerrank'], official: false,
+  name: 'hackerrank-community-catalogue', platforms: ['hackerrank'], official: false, coverage: 'recent',
   configured: () => true,
   async profile(handle) {
     const payload = asObject(await getJson<unknown>(`https://hackerrank-stats.tashif.codes/${encodeURIComponent(handle)}`, { minGapMs: 2500 }));
@@ -463,7 +476,7 @@ export const atcoderProblems: Adapter = {
 
 // ---- Code360: public profile page extraction. No private/session API is used. ----
 export const code360Profile: Adapter = {
-  name: 'code360-public-profile-page', platforms: ['code360'], official: false,
+  name: 'code360-public-profile-page', platforms: ['code360'], official: false, coverage: 'recent',
   configured: () => true,
   async profile(handle) {
     const url = `https://www.naukri.com/code360/profile/${encodeURIComponent(handle)}`;
