@@ -69,3 +69,10 @@ All eight supported handles now resolve to a backend profile adapter: LeetCode, 
 Profile snapshots are not the same as complete submission history. Individual accepted-problem tracking remains limited to platforms exposing a public submission source. GFG now uses its current public profile/stats routes and the public practice submissions POST endpoint (`/api/v1/user/problems/submissions/`) rather than the legacy `/solved-problems` path. CodeChef, Topcoder and Code360 profile snapshots do not imply that every historical submission is publicly retrievable. HackerRank activity may be incomplete for some accounts.
 
 The automated test asserts that each of the eight platform slugs has a configured profile adapter. A full TypeScript build and live upstream account tests still need to be run in the deployment environment; this workspace could not finish dependency installation, so no clean build is claimed.
+
+
+## GeeksforGeeks submission parser correction (2027-01-02)
+
+The GFG practice submissions endpoint returns a nested `result` object grouped by difficulty. Each group contains a `questions` array with fields such as `slug`, `pname`, and `user_subtime`. The adapter now walks the response tree and extracts these records, while retaining compatibility with older `data` / `submissions` / `solvedProblems` envelopes. It rejects unknown/error envelopes rather than silently reporting an empty activity history. Unit tests cover the current grouped response, older response shapes, duplicate slugs, and empty/error results.
+
+This fixes parsing of GFG's public submission response. It does not imply complete public submission-history support for every other platform: CodeChef, Topcoder, and Code360 still do not expose a verified individual-submission adapter in this build.
