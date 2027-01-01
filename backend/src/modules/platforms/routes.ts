@@ -23,11 +23,19 @@ route({
 });
 
 route({
+  method: 'get', path: '/platform-accounts/status', summary: 'My linked platform handles with profile, activity and capability status', access: 'any',
+  handler: async ({ auth }) => {
+    const rows = await db.select().from(platformAccounts).where(eq(platformAccounts.userId, auth.userId));
+    return rows.map((row) => ({ ...row, capabilities: capabilities(row.platform) }));
+  },
+});
+
+route({
   method: 'put', path: '/platform-accounts/:platform', summary: 'Save a public platform handle; automatic solved-status sync depends on platform support', access: 'web',
   params: platformParam, body: z.object({ handle: z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/) }),
   handler: async ({ auth, params, body }) => {
     const [row] = await db.insert(platformAccounts).values({ userId: auth.userId, platform: params.platform, handle: body.handle })
-      .onConflictDoUpdate({ target: [platformAccounts.userId, platformAccounts.platform], set: { handle: body.handle, lastSyncAt: null } }).returning();
+      .onConflictDoUpdate({ target: [platformAccounts.userId, platformAccounts.platform], set: { handle: body.handle, lastSyncAt: null, lastSyncError: null, profileData: null, profileSyncAt: null, profileSyncError: null } }).returning();
     return row;
   },
 });
