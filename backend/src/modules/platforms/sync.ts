@@ -175,7 +175,9 @@ export async function syncAccount(userId: string, platform: string) {
     .where(and(eq(platformAccounts.userId, userId), eq(platformAccounts.platform, platform)));
   return {
     platform, profileSynced, profileSource: profileAdapter?.name ?? null, profileError,
-    activityAvailable, activitySource: submissionAdapter?.name ?? null, submissionError,
+    activityAvailable,
+    activityStatus: submissionAdapter ? (activityAvailable ? 'available' : 'failed') : 'not_exposed',
+    activitySource: submissionAdapter?.name ?? null, submissionError,
     matched, contestsMatched, syncedAt,
   };
 }
