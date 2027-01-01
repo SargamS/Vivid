@@ -71,8 +71,11 @@ Profile snapshots are not the same as complete submission history. Individual ac
 The automated test asserts that each of the eight platform slugs has a configured profile adapter. A full TypeScript build and live upstream account tests still need to be run in the deployment environment; this workspace could not finish dependency installation, so no clean build is claimed.
 
 
-## GeeksforGeeks submission parser correction (2027-01-02)
+## Account sync correction (2027-01-02)
 
-The GFG practice submissions endpoint returns a nested `result` object grouped by difficulty. Each group contains a `questions` array with fields such as `slug`, `pname`, and `user_subtime`. The adapter now walks the response tree and extracts these records, while retaining compatibility with older `data` / `submissions` / `solvedProblems` envelopes. It rejects unknown/error envelopes rather than silently reporting an empty activity history. Unit tests cover the current grouped response, older response shapes, duplicate slugs, and empty/error results.
-
-This fixes parsing of GFG's public submission response. It does not imply complete public submission-history support for every other platform: CodeChef, Topcoder, and Code360 still do not expose a verified individual-submission adapter in this build.
+- GFG individual submissions are grouped by difficulty under `result`; the parser now recursively extracts only identifiable problem records (`slug`/problem URL plus a problem title) and reads `user_subtime`.
+- CodeChef profile lookup uses the documented community endpoint path `/profile/{handle}`.
+- HackerRank heatmap/profile data is not an individual accepted-submission feed, so it is not advertised as problem-level solve sync.
+- `/platform-accounts/status` returns linked accounts with per-platform capabilities. Updating a handle clears stale profile and sync state.
+- Profile sync and individual submission sync are reported separately; unsupported activity feeds are labelled `not_exposed`, not falsely successful.
+- Profile snapshots are available for all eight platforms when their public source responds. Individual problem matching remains available only where a public submission feed exists and matches VIVID's catalogue.
