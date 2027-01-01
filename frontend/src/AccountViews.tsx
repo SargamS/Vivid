@@ -689,11 +689,12 @@ export function Settings({initial}:{initial?:string}){
       const profileSynced=completed.filter(r=>r?.profileSynced).length
       const profileFailed=completed.filter(r=>!!r?.profileError).length
       const activityFailed=completed.filter(r=>!!r?.submissionError).length+results.filter(r=>r.status==='rejected').length
+      const activityNotExposed=completed.filter(r=>r?.activityStatus==='not_exposed').length
       const refreshed=await api.get<any[]>('/platform-accounts/status').catch(()=>[])
       setAccountStatus(refreshed??[])
       set(s=>({...s,people:s.people.map(p=>p.id===user.id?{...p,name,email,bio,avatar}:p)}))
       prefs(draft)
-      setSyncNote(`${profileSynced} profile snapshot${profileSynced===1?'':'s'} updated${profileFailed?`; ${profileFailed} profile fetch${profileFailed===1?'':'es'} failed`:''}${activityFailed?`; ${activityFailed} activity sync${activityFailed===1?'':'s'} failed`:''}. See each platform's status below for details.`)
+      setSyncNote(`${profileSynced} profile snapshot${profileSynced===1?'':'s'} updated${profileFailed?`; ${profileFailed} profile fetch${profileFailed===1?'':'es'} failed`:''}${activityFailed?`; ${activityFailed} activity sync${activityFailed===1?'':'s'} failed`:''}${activityNotExposed?`; individual submission history is not publicly exposed by ${activityNotExposed} connected platform${activityNotExposed===1?'':'s'}`:''}. See each platform's status below for details.`)
       toast('Profile and platform handles saved.')
     }catch(err){setError(err instanceof Error?err.message:'Could not save your profile and handles.')}finally{setSaving(false)}
   }
