@@ -20,6 +20,7 @@ function mapContest(c:any){
     start,
     duration:Math.max(1,Math.round((Number(c.durationSeconds)||((ms(c.endsAt)-start)/1000))/60)),
     registration:c.status==='upcoming'?'Open':c.status==='ongoing'?'Live':'Closed',
+    participated:!!c.participated,
     url:c.url??'',
   }
 }
@@ -116,6 +117,7 @@ export function ContestView(){
               <span className="shrink-0 scale-110 sm:scale-125"><PlatformMark platform={c.platform}/></span>
               <span className="min-w-[180px] flex-1">
                 <strong className="block text-lg font-extrabold sm:text-xl">{c.title}</strong>
+                {c.participated&&<span className="mt-1 inline-block"><Pill tone="green">Activity detected</Pill></span>}
                 <span className="mt-1 block text-sm text-muted sm:text-base">{c.platform} · {prettyDate(c.start,w.prefs)} · {c.duration} min</span>
                 <span className="mt-2 block text-xs font-semibold text-muted">View contest details</span>
               </span>
