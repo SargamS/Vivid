@@ -536,7 +536,10 @@ function NotificationFields({value,onChange}:{value:Preferences;onChange:(p:Part
       <Field name="Quiet hours end"><input type="time" className={control} value={value.quietTo} onChange={e=>onChange({quietTo:e.target.value})}/></Field>
     </div>
     <Field name="Default contest reminder">
-      <Select name="Default contest reminder" value={value.reminder} onChange={reminder=>onChange({reminder})} options={['24 hours before','1 hour before','15 minutes before','Custom']}/>
+      <Select name="Default contest reminder" value={value.reminder} onChange={reminder=>onChange({reminder})} options={['24 hours before','1 hour before','15 minutes before']}/>
+    </Field>
+    <Field name="Daily problem reminder time (leave blank to disable)">
+      <input type="time" className={control} value={value.potdTime??''} onChange={e=>onChange({potdTime:e.target.value})}/>
     </Field>
   </>
 }
@@ -593,10 +596,11 @@ function PushSetup(){
   useEffect(()=>{
     let alive=true
     if(!('serviceWorker' in navigator)||!('PushManager' in window)){setStatus('Desktop push is not supported by this browser.');return}
-    navigator.serviceWorker.getRegistration('/').then(async reg=>{
+    Promise.all([navigator.serviceWorker.getRegistration('/'),api.get<{configured:boolean;enabled:boolean;devices:number}>('/notifications/push/status')]).then(async([reg,server])=>{
       if(!alive)return
+      if(!server.configured){setStatus('Desktop push is not configured on the VIVID server. Add the VAPID keys in Render.');return}
       const sub=reg?await reg.pushManager.getSubscription():null
-      setStatus(sub?'Desktop notifications are enabled on this device.':'Desktop notifications are not enabled on this device.')
+      setStatus(server.enabled&&sub?'Desktop notifications are enabled on this device.':server.enabled?`Desktop notifications enabled on ${server.devices} device(s); this browser has no active subscription.`:'Desktop notifications are not enabled on this device.')
     }).catch(()=>setStatus('Could not check notification settings.'))
     return()=>{alive=false}
   },[])
@@ -608,8 +612,9 @@ function PushSetup(){
       if(permission!=='granted')throw Error('Allow notifications in your browser settings to continue.')
       const key=await api.get<{enabled:boolean;publicKey:string|null}>('/notifications/push/public-key')
       if(!key.enabled||!key.publicKey)throw Error('Desktop push is not configured on the VIVID server yet. Add the VAPID public/private keys to the backend.')
-      const registration=await navigator.serviceWorker.register('/sw.js')
-      const subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodeVapidKey(key.publicKey)})
+      await navigator.serviceWorker.register('/sw.js')
+      const registration=await navigator.serviceWorker.ready
+      const subscription=await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodeVapidKey(key.publicKey)})
       const json=subscription.toJSON()
       if(!json.endpoint||!json.keys?.p256dh||!json.keys?.auth)throw Error('The browser returned an incomplete push subscription.')
       await api.post('/notifications/push/subscriptions',{endpoint:json.endpoint,keys:json.keys})
@@ -617,10 +622,25 @@ function PushSetup(){
       setStatus('Desktop notifications are enabled on this device.')
     }catch(e){setStatus(e instanceof Error?e.message:'Could not enable desktop notifications.')}finally{setBusy(false)}
   }
+  const test=async()=>{
+    setBusy(true)
+    try{const result=await api.post<{queued:boolean;devices:number}>('/notifications/push/test',{});setStatus(result.queued?`Test notification queued for ${result.devices} device(s). Check your desktop notification centre.`:'Test notification was not queued.')}catch(e){setStatus(e instanceof Error?e.message:'Could not queue a test notification.')}finally{setBusy(false)}
+  }
+  const disable=async()=>{
+    setBusy(true)
+    try{
+      const registration=await navigator.serviceWorker.getRegistration('/')
+      const subscription=await registration?.pushManager.getSubscription()
+      if(subscription){await api.delete('/notifications/push/subscriptions',{endpoint:subscription.endpoint});await subscription.unsubscribe()}
+      const remaining=await api.get<{devices:number}>('/notifications/push/status')
+      if(!remaining.devices)await api.patch('/users/me/preferences',{pushNotifications:false})
+      setStatus(remaining.devices?'Desktop notifications are disabled on this device; other registered devices remain active.':'Desktop notifications are disabled on all devices.')
+    }catch(e){setStatus(e instanceof Error?e.message:'Could not disable desktop notifications.')}finally{setBusy(false)}
+  }
   return <div className="grid gap-2 rounded-xl border border-line bg-paper p-4">
     <div><h3 className="font-bold">Desktop notifications</h3><p className="mt-1 text-sm text-muted">Receive VIVID reminders as system notifications, even when the website tab is closed. Your browser must remain running, and the server must have VAPID keys configured.</p></div>
     <p className="text-sm" role="status">{status}</p>
-    <Btn style="primary" disabled={busy} onClick={enable}>{busy?'Enabling…':'Enable desktop notifications'}</Btn>
+    <div className="flex flex-wrap gap-2"><Btn style="primary" disabled={busy} onClick={enable}>{busy?'Working…':'Enable / refresh on this device'}</Btn><Btn disabled={busy} onClick={test}>Send test notification</Btn><Btn disabled={busy} onClick={disable}>Disable on this device</Btn></div>
   </div>
 }
 
@@ -632,8 +652,11 @@ export function Settings({initial}:{initial?:string}){
   const [error,setError]=useState('')
   const [saving,setSaving]=useState(false)
   const [syncNote,setSyncNote]=useState('')
-  useEffect(()=>{let live=true;api.get<any[]>('/platform-accounts').then(rows=>{if(!live)return;const handles={...w.prefs.handles};for(const row of rows??[]){const label=({codeforces:'Codeforces',leetcode:'LeetCode',codechef:'CodeChef',atcoder:'AtCoder',geeksforgeeks:'GeeksforGeeks',hackerrank:'HackerRank',topcoder:'Topcoder',code360:'Code360'} as Record<string,string>)[row.platform];if(label)handles[label as keyof typeof handles]=row.handle;}setDraft(d=>({...d,handles}));prefs({handles});}).catch(()=>{});return()=>{live=false}},[])
+  const [accountStatus,setAccountStatus]=useState<any[]>([])
+  useEffect(()=>{let live=true;api.get<any[]>('/platform-accounts/status').then(rows=>{if(!live)return;setAccountStatus(rows??[]);const handles={...w.prefs.handles};for(const row of rows??[]){const label=({codeforces:'Codeforces',leetcode:'LeetCode',codechef:'CodeChef',atcoder:'AtCoder',geeksforgeeks:'GeeksforGeeks',hackerrank:'HackerRank',topcoder:'Topcoder',code360:'Code360'} as Record<string,string>)[row.platform];if(label)handles[label as keyof typeof handles]=row.handle;}setDraft(d=>({...d,handles}));prefs({handles});}).catch(()=>{});return()=>{live=false}},[])
 
+
+  useEffect(()=>{let live=true;api.get<any>('/users/me').then(row=>{if(!live||!row?.preferences)return;const p=row.preferences;const offsets=p.contestOffsets??[60];const reminder=offsets.includes(1440)?'24 hours before':offsets.includes(15)?'15 minutes before':'1 hour before';const noticeTypes=[...w.prefs.noticeTypes.filter(x=>!['Contest','Starting soon','Daily problem','Product update','Account & extension'].includes(x)),...(p.contestAlerts?['Contest']:[]),...((p.contestOffsets??[]).length?['Starting soon']:[]),...(p.potdReminderTime?['Daily problem']:[]),...(p.announcements?['Product update']:[]),...(p.connectedNotifications?['Account & extension']:[])];const patch={timezone:p.timezone,quietFrom:p.quietStart??'',quietTo:p.quietEnd??'',reminder,potdTime:p.potdReminderTime??'09:00',noticeTypes};setDraft(d=>({...d,...patch}));prefs(patch);}).catch(()=>{});return()=>{live=false}},[])
 
   const change=(p:Partial<Preferences>)=>setDraft(s=>({...s,...p}))
 
@@ -660,13 +683,17 @@ export function Settings({initial}:{initial?:string}){
         else if(existing.has(slug))await api.delete(`/platform-accounts/${slug}`)
       }
       const capabilities=await api.get<any[]>('/platforms').catch(()=>[])
-      const supported=new Set((capabilities??[]).filter(p=>p.capabilities?.solvedSync?.status==='automatic').map(p=>p.slug))
+      const supported=new Set((capabilities??[]).filter(p=>p.capabilities?.profileSync?.status==='automatic'||p.capabilities?.solvedSync?.status==='automatic').map(p=>p.slug))
       const results=await Promise.allSettled(platforms.filter(p=>(draft.handles[p]??'').trim()&&supported.has(slugs[p])).map(p=>api.post(`/platform-accounts/${slugs[p]}/sync`)))
-      const synced=results.filter(r=>r.status==='fulfilled').length
-      const failed=results.length-synced
+      const completed=results.filter((r):r is PromiseFulfilledResult<any>=>r.status==='fulfilled').map(r=>r.value)
+      const profileSynced=completed.filter(r=>r?.profileSynced).length
+      const profileFailed=completed.filter(r=>!!r?.profileError).length
+      const activityFailed=completed.filter(r=>!!r?.submissionError).length+results.filter(r=>r.status==='rejected').length
+      const refreshed=await api.get<any[]>('/platform-accounts/status').catch(()=>[])
+      setAccountStatus(refreshed??[])
       set(s=>({...s,people:s.people.map(p=>p.id===user.id?{...p,name,email,bio,avatar}:p)}))
       prefs(draft)
-      setSyncNote(`${synced} platform sync${synced===1?'':'s'} completed${failed?`; ${failed} could not sync`:''}. Platforms without a supported public submission source are saved but cannot be auto-synced yet.`)
+      setSyncNote(`${profileSynced} profile snapshot${profileSynced===1?'':'s'} updated${profileFailed?`; ${profileFailed} profile fetch${profileFailed===1?'':'es'} failed`:''}${activityFailed?`; ${activityFailed} activity sync${activityFailed===1?'':'s'} failed`:''}. See each platform's status below for details.`)
       toast('Profile and platform handles saved.')
     }catch(err){setError(err instanceof Error?err.message:'Could not save your profile and handles.')}finally{setSaving(false)}
   }
@@ -686,6 +713,7 @@ export function Settings({initial}:{initial?:string}){
           <Field name="Bio"><textarea name="bio" className={control} defaultValue={user.bio} maxLength={280}/></Field>
           <h3 className="font-bold">Connected platform handles</h3>
           <PlatformFields value={draft} onChange={change}/>
+          {accountStatus.length>0&&<div className="grid gap-3 rounded-xl border border-line p-3"><h4 className="text-sm font-bold">Connected coding profiles</h4>{accountStatus.map(row=>{const profile=row.profileData??{};const difficulty=profile.solvedByDifficulty&&typeof profile.solvedByDifficulty==='object'?Object.entries(profile.solvedByDifficulty).filter(([,v])=>Number(v)>0).map(([k,v])=>`${k}: ${v}`).join(' · '):'';const stats=[profile.totalSolved!==null&&profile.totalSolved!==undefined?`${profile.totalSolved} solved`:null,profile.rating!==null&&profile.rating!==undefined?`Rating ${Math.round(profile.rating)}`:null,profile.maxRating!==null&&profile.maxRating!==undefined?`Peak ${Math.round(profile.maxRating)}`:null,profile.rank?String(profile.rank):null,profile.contestsParticipated!==null&&profile.contestsParticipated!==undefined?`${profile.contestsParticipated} contests`:null,difficulty||null,Array.isArray(profile.badges)&&profile.badges.length?`${profile.badges.length} badges`:null].filter(Boolean);return <div key={row.platform} className="grid gap-1 border-t border-line pt-2 text-sm first:border-0 first:pt-0"><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">{row.platform}</span><span className="text-xs text-muted">{row.profileSyncAt?`Profile synced ${new Date(row.profileSyncAt).toLocaleString()}`:'Profile not synced yet'}</span></div>{stats.length?<p className="text-muted">{stats.join(' · ')}</p>:<p className="text-muted">Profile connected; this platform does not expose all statistics publicly.</p>}{profile.profileUrl&&<a className="w-fit text-xs font-semibold text-brand underline underline-offset-2" href={profile.profileUrl} target="_blank" rel="noreferrer">Open public profile</a>}<p className="text-xs text-muted">{profile.source?`Source: ${profile.source} · `:''}Profile: {row.capabilities?.profileSync?.status==='automatic'?'automatic':'unavailable'} · Problem history: {row.capabilities?.solvedSync?.status==='automatic'?(row.capabilities?.solvedSync?.coverage==='recent'?'recent public history':'automatic'): 'limited / unavailable'} · Contest participation: {row.capabilities?.contestParticipation?.status==='automatic'?'detectable from public submissions':'not publicly verifiable'}{row.lastSyncAt?` · Activity synced ${new Date(row.lastSyncAt).toLocaleString()}`:''}{row.profileSyncError?` · Profile error: ${row.profileSyncError}`:row.lastSyncError?` · Activity error: ${row.lastSyncError}`:''}</p></div>})}</div>}
           {error&&<p role="alert" className="text-sm font-bold">{error}</p>}
           {syncNote&&<p className="text-sm text-muted" role="status">{syncNote}</p>}
           <Btn style="primary" className="justify-self-start" disabled={saving} submit>{saving?'Saving & syncing…':'Save profile & sync handles'}</Btn>
@@ -704,7 +732,7 @@ export function Settings({initial}:{initial?:string}){
         <Btn href="#extension" className="justify-self-start" after="arrow">Extension settings</Btn>
       </>:<p className="text-sm text-muted">Choose a settings section.</p>
       }
-      {tab==='Notifications'||tab==='Regional'?<Btn style="primary" className="justify-self-start" onClick={async()=>{prefs(draft);try{await api.patch('/users/me/preferences',{timezone:draft.timezone,quietStart:draft.quietFrom||null,quietEnd:draft.quietTo||null})}catch{}toast('Preferences saved.')}}>Save preferences</Btn>:null}
+      {tab==='Notifications'||tab==='Regional'?<Btn style="primary" className="justify-self-start" onClick={async()=>{prefs(draft);try{const offsets=draft.reminder==='24 hours before'?[1440]:draft.reminder==='15 minutes before'?[15]:[60];await api.patch('/users/me/preferences',{timezone:draft.timezone,quietStart:draft.quietFrom||null,quietEnd:draft.quietTo||null,contestAlerts:draft.noticeTypes.includes('Contest'),contestOffsets:draft.noticeTypes.includes('Starting soon')?offsets:[],potdReminderTime:draft.noticeTypes.includes('Daily problem')?(draft.potdTime||'09:00'):null,announcements:draft.noticeTypes.includes('Product update'),connectedNotifications:draft.noticeTypes.includes('Account & extension')})}catch(e){toast(e instanceof Error?e.message:'Could not save preferences.');return}toast('Preferences saved.')}}>Save preferences</Btn>:null}
     </section>
   </>
 }
