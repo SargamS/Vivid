@@ -9,7 +9,7 @@ import { contestAlerts, fireReminders } from '../src/modules/notifications/produ
 import { processDeliveries, senders, notify } from '../src/modules/notifications/engine.js';
 import { pickDaily } from '../src/modules/potd/service.js';
 import { runJob, JOBS } from '../src/modules/jobs/runner.js';
-import { codeforces } from '../src/integrations/adapters.js';
+import { adapters, codeforces } from '../src/integrations/adapters.js';
 
 type User = Awaited<ReturnType<typeof signUp>>;
 let user: User, other: User, admin: User, root: User;
@@ -80,7 +80,10 @@ describe('platforms, contests, problems, POTD', () => {
   it('offers backend profile sync for all eight coding platforms and stores fetched profile data', async () => {
     const platforms = (await api().get('/api/v1/platforms').expect(200)).body.data;
     const expected = ['leetcode', 'codeforces', 'codechef', 'atcoder', 'geeksforgeeks', 'hackerrank', 'topcoder', 'code360'];
-    for (const slug of expected) expect(platforms.find((p: any) => p.slug === slug)?.capabilities.profileSync.status).toBe('automatic');
+    for (const slug of expected) {
+      expect(platforms.find((p: any) => p.slug === slug)?.capabilities.profileSync.status).toBe('automatic');
+      expect(adapters.some((adapter) => adapter.platforms.includes(slug) && typeof adapter.profile === 'function' && adapter.configured())).toBe(true);
+    }
 
     await api().put('/api/v1/platform-accounts/codeforces').set(user.auth).send({ handle: 'tourist' }).expect(200);
     const profileSpy = vi.spyOn(codeforces, 'profile').mockResolvedValue({
