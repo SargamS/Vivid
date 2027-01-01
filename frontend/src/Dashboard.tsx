@@ -125,6 +125,8 @@ export function Activity({detailed=false}:{detailed?:boolean}){
 export default function Dashboard(){
   const {w,set,now,open,toast}=useVivid()
   const [platform,setPlatform]=useState('All')
+  const [profileAccounts,setProfileAccounts]=useState<any[]>([])
+  const [profilesLoading,setProfilesLoading]=useState(true)
 
   useEffect(()=>{
     let live=true
@@ -134,11 +136,12 @@ export default function Dashboard(){
         api.get<any>('/potd'),
         api.get<any[]>('/problems',{limit:100,page:1}),
         api.get<any[]>('/reminders'),
-        api.get<any[]>('/notifications',{limit:10,page:1})
+        api.get<any[]>('/notifications',{limit:10,page:1}),
+        api.get<any[]>('/platform-accounts/status')
       ])
       if(!live)return
 
-      const [contestResult,potdResult,problemResult,reminderResult,noticeResult]=results
+      const [contestResult,potdResult,problemResult,reminderResult,noticeResult,profileResult]=results
       const patch:any={}
 
       if(contestResult.status==='fulfilled'){
@@ -173,16 +176,39 @@ export default function Dashboard(){
         patch.notices=(noticeResult.value??[]).map(mapNotice)
       }
 
+      if(profileResult.status==='fulfilled')setProfileAccounts(profileResult.value??[])
+      setProfilesLoading(false)
+
       if(Object.keys(patch).length){
         set(s=>({...s,...patch}))
       }
 
       results.forEach((r,i)=>{
-        if(r.status==='rejected'&&i!==1)toast(errorMessage(r.reason))
+        if(r.status==='rejected'&&i!==1){
+          if(i===5)setProfilesLoading(false)
+          toast(errorMessage(r.reason))
+        }
       })
     }
     load()
     return()=>{live=false}
+  },[])
+
+  // Keep the dashboard in step with profile syncs completed in Settings or by
+  // the backend scheduler, without requiring a full page reload.
+  useEffect(()=>{
+    let live=true
+    const refreshProfiles=async()=>{
+      try{
+        const rows=await api.get<any[]>('/platform-accounts/status')
+        if(live)setProfileAccounts(rows??[])
+      }catch{/* Keep the last known profile snapshot visible during transient errors. */}
+    }
+    const onFocus=()=>{if(document.visibilityState==='visible')void refreshProfiles()}
+    const timer=window.setInterval(refreshProfiles,30000)
+    window.addEventListener('focus',onFocus)
+    document.addEventListener('visibilitychange',onFocus)
+    return()=>{live=false;window.clearInterval(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onFocus)}
   },[])
 
   const user=w.people.find(p=>p.id===w.session)
@@ -190,9 +216,16 @@ export default function Dashboard(){
   const next=active[0]
   const today=w.problems.find(p=>dayKey(p.date,w.prefs.timezone)===dayKey(now,w.prefs.timezone))??w.problems[0]
   const {entries,streak,weekly}=getMetrics(w,now)
+  const connectedProfiles=profileAccounts.filter(row=>row.handle)
+  const platformReportedSolved=connectedProfiles.reduce((total,row)=>{
+    const value=Number(row.profileData?.totalSolved)
+    return total+(Number.isFinite(value)&&value>0?value:0)
+  },0)
+  const syncedProfiles=connectedProfiles.filter(row=>row.profileSyncAt).length
 
   const stats=[
-    {label:'Problems solved',value:entries.length,icon:'code',color:'bg-[#ffeadf] text-[#873c1b]',hint:`+${weekly} this week`},
+    {label:'Platform-reported solved',value:platformReportedSolved,icon:'code',color:'bg-[#ffeadf] text-[#873c1b]',hint:`Across ${connectedProfiles.length} connected profile${connectedProfiles.length===1?'':'s'}`},
+    {label:'Verified in VIVID',value:entries.length,icon:'check',color:'bg-[#e5f3e9] text-[#28633c]',hint:`+${weekly} this week`},
     {label:'Current streak',value:`${streak} days`,icon:'flame',color:'bg-[#fde6ee] text-[#9b3153]',hint:'Daily practice'},
     {label:'Upcoming contests',value:active.length,icon:'trophy',color:'bg-[#e8ebff] text-[#3843a4]',hint:'Across your platforms'},
     {label:'Reminders',value:w.events.filter(e=>e.kind==='Reminder'&&e.enabled&&(e.repeat!=='Never'||e.start>now)).length,icon:'bell',color:'bg-[#f5ebd5] text-[#765320]',hint:'Active reminders'}
@@ -246,8 +279,40 @@ export default function Dashboard(){
       </div>
     </section>
 
-    <section aria-label="At a glance" className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
+    <section aria-label="At a glance" className="grid grid-cols-2 gap-3 xl:grid-cols-5 xl:gap-4">
       {stats.map(s=><article key={s.label} className={cx(panel,'flex min-w-0 flex-col gap-2 p-3.5 min-[480px]:flex-row min-[480px]:items-start sm:p-4')}><div className={cx('grid size-9 shrink-0 place-items-center rounded-[9px]',s.color)}><Icon name={s.icon} size={18}/></div><div className="min-w-0"><p className="text-sm font-semibold text-muted">{s.label}</p><strong className="block font-display text-[26px] leading-tight font-extrabold tracking-[-.055em]">{s.value}</strong><p className="mt-1 text-sm text-muted">{s.hint}</p></div></article>)}
+    </section>
+
+    <section className={cx(panel,'min-w-0 p-5')}>
+      <Section title="Connected coding profiles">
+        <button type="button" onClick={()=>go('settings/Account')} className="min-h-10 text-sm font-bold text-brand hover:underline">Manage profiles</button>
+      </Section>
+      {profilesLoading?<p className="mt-3 text-sm text-muted">Loading connected profile statistics…</p>
+      :connectedProfiles.length===0?<p className="mt-3 text-sm text-muted">No coding profiles connected yet. Add any platforms you use in Settings.</p>
+      :<div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {connectedProfiles.map(row=>{
+          const profile=row.profileData??{}
+          const solved=Number(profile.totalSolved)
+          const hasSolved=Number.isFinite(solved)&&solved>=0
+          const status=row.profileSyncError?'Profile sync failed':row.profileSyncAt?'Profile synced':'Awaiting first sync'
+          const statusClass=row.profileSyncError?'text-red-600':row.profileSyncAt?'text-green-700':'text-muted'
+          return <article key={row.platform} className="min-w-0 rounded-xl border border-line bg-paper p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="truncate text-sm font-bold">{displayPlatform(row.platform)}</div>
+              <PlatformMark platform={displayPlatform(row.platform)}/>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <strong className="font-display text-2xl font-extrabold tracking-tight">{hasSolved?solved.toLocaleString():'—'}</strong>
+              <span className="text-xs text-muted">solved</span>
+            </div>
+            <p className="mt-1 truncate text-xs text-muted">@{row.handle}</p>
+            <p className={cx('mt-2 text-xs font-semibold',statusClass)}>{status}</p>
+            {row.profileSyncError&&<p className="mt-1 line-clamp-2 text-xs text-red-600">{row.profileSyncError}</p>}
+            {row.profileSyncAt&&<p className="mt-1 text-[11px] text-muted">Updated {new Date(row.profileSyncAt).toLocaleString()}</p>}
+          </article>
+        })}
+      </div>}
+      {connectedProfiles.length>0&&<p className="mt-3 text-xs text-muted">{syncedProfiles} of {connectedProfiles.length} connected profiles successfully fetched. Platform totals are reported by each platform; verified VIVID problem progress is counted separately.</p>}
     </section>
 
     <div className="grid gap-4 md:grid-cols-2">
