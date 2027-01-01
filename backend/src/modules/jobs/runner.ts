@@ -10,15 +10,16 @@ import { contestAlerts, dispatchAnnouncements, fireReminders, potdAlerts } from 
 import { compareVersions, latestRelease } from '../extension/releases.js';
 
 async function syncAccounts() {
-  const due = await db.select().from(platformAccounts)
-    .where(or(isNull(platformAccounts.lastSyncAt), lt(platformAccounts.lastSyncAt, new Date(Date.now() - 6 * 3600_000))))
-    .orderBy(sql`${platformAccounts.lastSyncAt} ASC NULLS FIRST`).limit(20);
+  const due = (await db.select().from(platformAccounts)
+    .where(or(isNull(platformAccounts.lastSyncAt), lt(platformAccounts.lastSyncAt, new Date(Date.now() - 2 * 3600_000))))
+    .orderBy(sql`${platformAccounts.lastSyncAt} ASC NULLS FIRST`).limit(100))
+    .filter((account) => capabilities(account.platform).profileSync.status === 'automatic' || capabilities(account.platform).solvedSync.status === 'automatic').slice(0, 20);
   let ok = 0, failed = 0;
   for (const a of due) {
     try { await syncAccount(a.userId, a.platform); ok++; } catch (e: any) {
       failed++;
       log.warn({ platform: a.platform, err: e.message }, 'account sync failed');
-      await db.update(platformAccounts).set({ lastSyncAt: new Date() }).where(and(eq(platformAccounts.userId, a.userId), eq(platformAccounts.platform, a.platform)));
+      // Keep lastSyncAt unchanged on failure so the account remains due and retries soon.
     }
   }
   return { ok, failed };
