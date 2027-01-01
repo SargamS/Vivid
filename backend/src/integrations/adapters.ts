@@ -355,6 +355,65 @@ async function fetchGfgPotd(): Promise<ProblemRecord> {
   return { platform: 'geeksforgeeks', externalId: canonicalSlug, title, url, difficulty, rating: null, tags: Array.isArray(row.tags) ? row.tags.map(String) : [] };
 }
 
+/**
+ * GFG's practice API has returned several nested shapes over time. Current
+ * responses place solved questions under `result` and group them by difficulty
+ * (school/basic/easy/medium/hard), each with a `questions` array. Older variants
+ * use `data`, `submissions`, or `solvedProblems`. Walk the JSON tree and only
+ * accept objects that actually identify a problem by slug or canonical URL.
+ */
+export function parseGfgSubmissions(payload: unknown): SolveRecord[] {
+  const root = asObject(payload);
+  const status = asString(root.status)?.toLowerCase();
+  if (status === 'failed' || status === 'error') {
+    throw new Error(asString(root.message, root.error) ?? 'GeeksforGeeks rejected the submissions request');
+  }
+
+  const bySlug = new Map<string, SolveRecord>();
+  const visited = new Set<object>();
+  let recognisedContainer = false;
+
+  const walk = (value: unknown, depth = 0): void => {
+    if (depth > 12 || !value || typeof value !== 'object') return;
+    if (visited.has(value as object)) return;
+    visited.add(value as object);
+
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+      return;
+    }
+
+    const row = value as Record<string, unknown>;
+    const slug = asString(row.slug, row.problem_slug, row.problemSlug, row.problem_name_slug);
+    const rawUrl = asString(row.questionUrl, row.problemUrl, row.url, row.link, row.problem_url);
+    const urlSlug = rawUrl?.match(/\/problems\/([^/?#]+)/i)?.[1];
+    const externalId = slug ?? urlSlug;
+    if (externalId) {
+      const stamp = asNumber(row.user_subtime, row.submittedAt, row.timestamp, row.createdAt);
+      const at = stamp === null ? null : new Date(stamp < 1_000_000_000_000 ? stamp * 1000 : stamp);
+      const key = externalId.toLowerCase();
+      const validAt = at && Number.isFinite(at.getTime()) ? at : null;
+      const previous = bySlug.get(key);
+      if (!previous || (validAt && (!previous.at || validAt < previous.at))) {
+        bySlug.set(key, { externalId, solved: true, at: validAt });
+      }
+    }
+
+    for (const [key, child] of Object.entries(row)) {
+      if (['questions', 'submissions', 'solvedProblems', 'problems'].includes(key) && Array.isArray(child)) recognisedContainer = true;
+      walk(child, depth + 1);
+    }
+  };
+
+  // The current upstream response uses `result`; include the full envelope so
+  // the parser remains compatible with older wrappers and nested difficulty buckets.
+  walk(payload);
+  if (!bySlug.size && !recognisedContainer) {
+    throw new Error('GeeksforGeeks submissions response had no recognised result/questions structure');
+  }
+  return [...bySlug.values()];
+}
+
 export const geeksforgeeks: Adapter = {
   name: 'geeksforgeeks-official-potd', platforms: ['geeksforgeeks'], official: true,
   configured: () => true,
@@ -372,21 +431,16 @@ export const geeksforgeeks: Adapter = {
     return { handle, displayName: asString(profile.fullName, profile.name, profile.userName) ?? handle, avatarUrl: safeAvatar(profile.profilePicture ?? profile.avatar), profileUrl: `https://www.geeksforgeeks.org/user/${encodeURIComponent(handle)}/`, totalSolved, solvedByDifficulty: difficulty as Record<string, number>, rank: asString(stats.instituteRank, profile.instituteRank, profile.rank), contributionPoints: asNumber(stats.codingScore, stats.score, profile.codingScore), contestsParticipated: asNumber(stats.contestsParticipated, stats.contestCount), badges: Array.isArray(profile.badges) ? profile.badges.map(String) : [], source: 'GeeksforGeeks public profile + stats API', coverage: 'partial' as const };
   },
   async submissions(handle) {
-    // Current public practice API returns the user's individual solved-problem records.
+    // Current public practice API returns `result` grouped by difficulty, with
+    // each group's `questions` containing { slug, pname, user_subtime } records.
     const payload = await postJson<unknown>('https://practiceapi.geeksforgeeks.org/api/v1/user/problems/submissions/',
       { handle, requestType: '', year: '', month: '' },
-      { minGapMs: 2500, headers: { origin: 'https://www.geeksforgeeks.org', referer: 'https://www.geeksforgeeks.org/' } });
-    const rows = findProblemArray(findDeep(payload, ['submissions', 'solvedProblems', 'problems', 'data']) ?? payload);
-    if (!rows) throw new Error('GeeksforGeeks individual submissions endpoint returned an unexpected format');
-    return rows.flatMap((raw) => {
-      const r = asObject(raw);
-      const rawUrl = asString(r.questionUrl, r.problemUrl, r.url, r.link, r.problem_url);
-      const slug = asString(r.slug, r.problemSlug, r.problem_slug, r.problem_name_slug) ?? (rawUrl ? rawUrl.match(/\/problems\/([^/?#]+)/)?.[1] : null);
-      if (!slug) return [];
-      const stamp = asNumber(r.user_subtime, r.submittedAt, r.timestamp, r.createdAt);
-      const at = stamp === null ? null : new Date(stamp < 1_000_000_000_000 ? stamp * 1000 : stamp);
-      return [{ externalId: slug, solved: true, at: at && Number.isFinite(at.getTime()) ? at : null }];
-    });
+      { minGapMs: 2500, headers: {
+        origin: 'https://www.geeksforgeeks.org',
+        referer: 'https://www.geeksforgeeks.org/',
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      } });
+    return parseGfgSubmissions(payload);
   },
   async officialPotd() { return fetchGfgPotd(); },
   // Keep today's official problem in the shared catalogue as well.
