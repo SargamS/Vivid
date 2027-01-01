@@ -3,7 +3,7 @@ import { PRESETS, CATEGORIES, contrast } from '../src/modules/themes/presets.js'
 import { tokensSchema } from '../src/modules/themes/tokens.js';
 import { afterQuietHours, nextOccurrence, occurrences, validateRRule } from '../src/common/time.js';
 import { compareVersions } from '../src/modules/extension/releases.js';
-import { fixUrl, hostAllowed } from '../src/integrations/adapters.js';
+import { extractGfgSubmissionRecords, fixUrl, hostAllowed } from '../src/integrations/adapters.js';
 import { parseIcs } from '../src/modules/calendar/routes.js';
 import { sniffImage } from '../src/modules/themes/routes.js';
 
@@ -60,6 +60,22 @@ describe('helpers', () => {
     expect(hostAllowed('http://codechef.com/x', ['codechef.com'])).toBe(false);
   });
   it('repairs CLIST CodeChef links', () => expect(fixUrl('https://www.codechef.comSTART1')).toBe('https://www.codechef.com/START1'));
+  it('extracts GFG solved problems from difficulty-grouped result payloads', () => {
+    const rows = extractGfgSubmissionRecords({
+      status: 'success', result: {
+        School: [{ pname: 'School task', slug: 'school-task', user_subtime: 1798830000 }],
+        Basic: [{ pname: 'Basic task', slug: 'basic-task', user_subtime: 1798830100 }],
+        Easy: [{ pname: 'Easy task', slug: 'easy-task', user_subtime: 1798830200 }],
+        Medium: [{ pname: 'Medium task', slug: 'medium-task', user_subtime: 1798830300 }],
+        Hard: [{ pname: 'Hard task', slug: 'hard-task', user_subtime: 1798830400 }],
+      },
+    });
+    expect(rows.map((row) => row.externalId).sort()).toEqual(['basic-task', 'easy-task', 'hard-task', 'medium-task', 'school-task']);
+    expect(rows.every((row) => row.solved && row.at instanceof Date)).toBe(true);
+  });
+  it('does not treat GFG aggregate stats as individual submissions', () => {
+    expect(extractGfgSubmissionRecords({ status: 'success', result: { totalSolved: 25, solvedStats: { easy: 10, medium: 10, hard: 5 } } })).toEqual([]);
+  });
   it('refuses SVG uploads', () => expect(sniffImage(Buffer.from('<svg onload="x"/>'))).toBeNull());
   it('parses ICS times in their own timezone', () => {
     const [e] = parseIcs('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;TZID=Asia/Kolkata:20270110T093000\r\nSUMMARY:Practice\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n', 'UTC');
